@@ -1,0 +1,21 @@
+{
+  "name": "Pumptrack Rush",
+  "short_name": "Pumptrack",
+  "description": "Endless runner op een pumptrack. Knijp in de afdaling en pomp snelheid uit de rollers. Zes etappes met klassement, of eindeloos trainen.",
+  "lang": "nl",
+  "dir": "ltr",
+  "id": "pumptrack-rush",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#160F2B",
+  "theme_color": "#160F2B",
+  "categories": ["games", "sports"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

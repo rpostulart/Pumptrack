@@ -1,0 +1,2283 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Pumptrack Rush</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#160F2B">
+<meta name="description" content="Endless runner op een pumptrack. Knijp in de afdaling en pomp snelheid uit de rollers.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pumptrack">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+<link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+<style>
+  :root{
+    --ink:#160F2B;
+    --cream:#FFF3E2;
+    --gold:#FFC24B;
+    --coral:#F0674A;
+    --plum:#6E2A5B;
+    --lime:#B9FF4B;
+    --clay:#C46A4A;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;background:var(--ink);overflow:hidden;}
+  body{
+    font-family:"Arial Narrow", "Roboto Condensed", system-ui, -apple-system, sans-serif;
+    color:var(--cream);
+    -webkit-user-select:none; user-select:none;
+    touch-action:none;
+  }
+  #stage{position:fixed;inset:0;overflow:hidden;}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}
+
+  /* vignette + film grain, keeps the canvas warm and stops flat edges */
+  #vig{position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(120% 90% at 50% 42%, rgba(0,0,0,0) 40%, rgba(12,6,25,.55) 100%);}
+
+  /* ---------- HUD ---------- */
+  #hud{position:absolute;inset:0;pointer-events:none;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px 16px;
+       display:flex;flex-direction:column;gap:10px;opacity:0;transition:opacity .35s;}
+  #hud.on{opacity:1;}
+  .row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
+  .stat{line-height:.95;}
+  .label{font-size:10px;letter-spacing:.22em;text-transform:uppercase;opacity:.62;font-weight:700;}
+  .val{font-size:34px;font-weight:900;letter-spacing:-.01em;font-variant-numeric:tabular-nums;
+       text-shadow:0 3px 0 rgba(22,15,43,.45);}
+  .val small{font-size:14px;font-weight:800;opacity:.7;margin-left:2px;}
+  .right{text-align:right;}
+  .bidon .val{color:#3FD9E8;}
+  .combo{color:var(--coral);font-size:15px;font-weight:900;letter-spacing:.06em;min-height:16px;}
+
+  /* flow meter: the signature readout of the pump mechanic */
+  #flowWrap{width:min(320px,58vw);margin-top:2px;}
+  #flowTrack{height:9px;border-radius:99px;background:rgba(255,243,226,.16);overflow:hidden;
+    box-shadow:inset 0 0 0 1px rgba(255,243,226,.22);}
+  #flowBar{height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#6ED8B0,var(--lime));
+    transition:width .09s linear;}
+  #flowWrap.hot #flowBar{background:linear-gradient(90deg,var(--gold),var(--coral));}
+  #flowWrap .label{margin-bottom:5px;}
+
+  #buffs{display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap;}
+  .buff{font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;
+        padding:5px 9px;border-radius:99px;background:rgba(22,15,43,.5);
+        box-shadow:inset 0 0 0 1.5px currentColor;font-variant-numeric:tabular-nums;}
+  .buff.turbo{color:var(--coral);} .buff.magnet{color:#B084FF;} .buff.helm{color:var(--lime);} .buff.jump{color:var(--gold);} .buff.ahead{color:var(--coral);} .buff.behind{color:var(--lime);}
+  .buff.draft{color:var(--ice);}
+
+  /* ---------- panels ---------- */
+  #panel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:22px;pointer-events:none;}
+  .card{pointer-events:auto;}
+  #panel.hide{display:none;}
+  .card{width:min(430px,100%);background:rgba(22,15,43,.82);backdrop-filter:blur(9px);
+    border-radius:26px;padding:26px 24px 22px;box-shadow:0 26px 60px rgba(0,0,0,.5), inset 0 0 0 1.5px rgba(255,243,226,.14);}
+  .eyebrow{font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--gold);font-weight:800;}
+  h1{margin:6px 0 0;font-size:clamp(38px,11vw,58px);line-height:.86;font-weight:900;letter-spacing:-.025em;
+     text-transform:uppercase;}
+  h1 span{display:block;color:var(--coral);}
+  .lede{margin:12px 0 16px;font-size:15px;line-height:1.45;opacity:.85;font-family:system-ui,sans-serif;}
+  .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px;
+        font-family:system-ui,sans-serif;margin-bottom:18px;}
+  .keys b{font-size:10px;letter-spacing:.14em;text-transform:uppercase;background:rgba(255,243,226,.12);
+    padding:4px 8px;border-radius:7px;white-space:nowrap;align-self:start;font-weight:800;}
+  .keys i{font-style:normal;opacity:.85;align-self:center;}
+  button{width:100%;border:0;cursor:pointer;font-family:inherit;font-weight:900;text-transform:uppercase;
+    letter-spacing:.12em;font-size:17px;padding:16px;border-radius:16px;color:var(--ink);
+    background:linear-gradient(180deg,var(--gold),#F79B2E);box-shadow:0 6px 0 #B86212;}
+  button:active{transform:translateY(3px);box-shadow:0 3px 0 #B86212;}
+  button:focus-visible{outline:3px solid var(--lime);outline-offset:3px;}
+  .scores{display:flex;gap:18px;margin:2px 0 16px;}
+  .scores div{flex:1;}
+  .scores .val{font-size:40px;}
+  .stage{display:flex;align-items:center;gap:11px;width:100%;border:0;cursor:pointer;
+    background:rgba(255,243,226,.07);border-radius:14px;padding:11px 13px;margin-bottom:7px;
+    color:var(--cream);font-family:inherit;text-align:left;box-shadow:none;}
+  .stage:active{transform:translateY(1px);}
+  .stage.lock{opacity:.38;cursor:default;}
+  .stage b{font-size:15px;font-weight:900;letter-spacing:.01em;text-transform:none;display:block;}
+  .stage i{font-style:normal;font-size:11px;opacity:.7;letter-spacing:.06em;text-transform:uppercase;font-weight:700;}
+  .stage .num{font-size:22px;font-weight:900;opacity:.5;min-width:22px;font-variant-numeric:tabular-nums;}
+  .stage .med{margin-left:auto;text-align:right;font-size:11px;font-weight:800;letter-spacing:.04em;
+    font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .med .g{color:var(--gold);} .med .z{color:#CFD6DE;} .med .b{color:#C98D5B;}
+  .gc{display:flex;justify-content:space-between;font-size:12px;font-weight:800;letter-spacing:.1em;
+    text-transform:uppercase;opacity:.75;margin:2px 0 14px;}
+  .hint{margin-top:12px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.5;text-align:center;font-weight:700;}
+  #audio{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);right:14px;z-index:3;
+    display:flex;gap:7px;}
+  #audio button{width:auto;
+    padding:9px 12px;font-size:11px;border-radius:12px;background:rgba(22,15,43,.5);color:var(--cream);
+    box-shadow:inset 0 0 0 1.5px rgba(255,243,226,.2);pointer-events:auto;letter-spacing:.1em;}
+  #audio button:active{transform:none;box-shadow:inset 0 0 0 1.5px rgba(255,243,226,.2);}
+  #audio button.off{opacity:.45;}
+  #upd{position:absolute;left:50%;transform:translateX(-50%);
+    top:calc(env(safe-area-inset-top,0px) + 10px);z-index:6;display:flex;align-items:center;gap:9px;
+    background:rgba(22,15,43,.92);backdrop-filter:blur(8px);border-radius:99px;padding:7px 8px 7px 15px;
+    box-shadow:0 8px 24px rgba(0,0,0,.45), inset 0 0 0 1.5px var(--gold);
+    font-size:12px;font-weight:800;letter-spacing:.06em;white-space:nowrap;}
+  #upd.hide{display:none;}
+  #upd button{width:auto;padding:8px 13px;font-size:11px;border-radius:99px;box-shadow:none;letter-spacing:.1em;}
+  #ver{position:absolute;left:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);z-index:2;
+    font-size:10px;letter-spacing:.14em;opacity:.32;font-weight:700;pointer-events:none;}
+  @media (prefers-reduced-motion: reduce){#flowBar{transition:none;}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game"></canvas>
+  <div id="vig"></div>
+
+  <div id="hud">
+    <div class="row">
+      <div class="stat">
+        <div class="label" id="distLabel">Afstand</div>
+        <div class="val" id="dist">0<small>m</small></div>
+        <div class="combo" id="combo"></div>
+      </div>
+      <div class="stat right bidon">
+        <div class="label">Bidons</div>
+        <div class="val" id="bidons">0</div>
+        <div id="buffs"></div>
+      </div>
+    </div>
+    <div id="flowWrap">
+      <div class="label">Flow</div>
+      <div id="flowTrack"><div id="flowBar"></div></div>
+    </div>
+  </div>
+
+  <div id="audio"><button id="music">Muziek aan</button><button id="sound">Effecten aan</button></div>
+
+  <div id="upd" class="hide"><span>Nieuwe versie beschikbaar</span><button id="updBtn">Bijwerken</button></div>
+  <div id="ver"></div>
+
+  <div id="panel">
+    <div class="card" id="card"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* =========================================================================
+   PUMPTRACK RUSH
+   Endless runner op een pumptrack. Kern van het spel: de baan golft, en als
+   je in de afdaling knijpt (omlaag vasthouden) pomp je snelheid uit de baan.
+   ========================================================================= */
+
+const cv  = document.getElementById('game');
+const ctx = cv.getContext('2d', { alpha:false });
+const HUD = document.getElementById('hud');
+const PANEL = document.getElementById('panel');
+const CARD  = document.getElementById('card');
+const elDist = document.getElementById('dist');
+const elDistLabel = document.getElementById('distLabel');
+const elBid  = document.getElementById('bidons');
+const elCombo= document.getElementById('combo');
+const elFlow = document.getElementById('flowBar');
+const elFlowWrap = document.getElementById('flowWrap');
+const elBuffs= document.getElementById('buffs');
+const btnSound = document.getElementById('sound');
+const btnMusic = document.getElementById('music');
+
+/* ---------------- palet ---------------- */
+const C = {
+  skyTop:'#1C1338', skyMid:'#5B2557', skyLow:'#E9603F', skyGlow:'#FFC24B',
+  sun:'#FFE7A8',
+  hillFar:'#3B2350', hillNear:'#2A2B4E', plum:'#6E2A5B',
+  grassA:'#2E6B60', grassB:'#25574F',
+  trackA:'#C46A4A', trackB:'#B25E42',
+  bermA:'#8E4630', bermB:'#7C3C29',
+  rumble:'#5E2B1F',
+  line:'rgba(255,243,226,.30)',
+  fog:'#8C3F53',
+  ink:'#160F2B', cream:'#FFF3E2', gold:'#FFC24B', coral:'#F0674A', lime:'#B9FF4B', ice:'#7FE3FF',
+  bidon:'#3FD9E8', bidonDark:'#1B93A8', violet:'#B084FF',
+  night:0
+};
+
+const rgbCache = {}; let rgbN = 0;
+function rgb(c){
+  const hit = rgbCache[c]; if(hit) return hit;
+  if(rgbN > 600){ for(const k in rgbCache) delete rgbCache[k]; rgbN = 0; }
+  let v;
+  if(c.charCodeAt(0) === 35){ const n = parseInt(c.slice(1),16); v = [n>>16 & 255, n>>8 & 255, n & 255]; }
+  else { v = c.slice(c.indexOf('(')+1).split(',').map(x=>parseInt(x,10)); }
+  rgbN++; return rgbCache[c] = v;
+}
+
+
+
+/* ---------------- dagcyclus ----------------
+   Eén ronde avond -> schemer -> nacht -> ochtend duurt CYCLE meter. Alle
+   kleuren van lucht, heuvels, gras en baan worden tussen de fases geïnterpoleerd. */
+const CYCLE = 2400;
+const PHASES = [
+  { at:0.00,
+    skyTop:'#1C1338', skyMid:'#5B2557', skyLow:'#E9603F', skyGlow:'#FFC24B',
+    sun:'#FFE7A8', hillFar:'#3B2350', hillNear:'#2A2B4E',
+    grassA:'#2E6B60', grassB:'#25574F', trackA:'#C46A4A', trackB:'#B25E42',
+    bermA:'#8E4630', bermB:'#7C3C29', rumble:'#5E2B1F', fog:'#8C3F53', mistCol:'#FFB478',
+    sunY:0.075, sunR:0.052, glow:0.95, night:0.00, mistA:0.45, lineA:0.30 },
+  { at:0.28,
+    skyTop:'#0C0A22', skyMid:'#33184A', skyLow:'#8A3350', skyGlow:'#E0713F',
+    sun:'#FFC98A', hillFar:'#2A1A3E', hillNear:'#1C1E36',
+    grassA:'#204944', grassB:'#193B38', trackA:'#8C4C39', trackB:'#7C4231',
+    bermA:'#65321F', bermB:'#56281A', rumble:'#3F1F18', fog:'#57283F', mistCol:'#E08A63',
+    sunY:-0.015, sunR:0.042, glow:0.66, night:0.38, mistA:0.34, lineA:0.26 },
+  { at:0.54,
+    skyTop:'#04050D', skyMid:'#0A1030', skyLow:'#16244C', skyGlow:'#2E5078',
+    sun:'#DCE7FF', hillFar:'#101830', hillNear:'#0A1122',
+    grassA:'#123029', grassB:'#0E2622', trackA:'#4C3C3E', trackB:'#423337',
+    bermA:'#312430', bermB:'#291E28', rumble:'#1C1420', fog:'#1A2340', mistCol:'#7A96C8',
+    sunY:0.255, sunR:0.030, glow:0.30, night:1.00, mistA:0.20, lineA:0.42 },
+  { at:0.80,
+    skyTop:'#12305A', skyMid:'#3E6E92', skyLow:'#C58C8A', skyGlow:'#FFD9A8',
+    sun:'#FFF6DC', hillFar:'#2E4468', hillNear:'#22384F',
+    grassA:'#2A6157', grassB:'#215048', trackA:'#B0705A', trackB:'#9E6450',
+    bermA:'#7B4936', bermB:'#6A3E2F', rumble:'#4C2A22', fog:'#6E5A70', mistCol:'#FFDCBE',
+    sunY:0.02, sunR:0.046, glow:0.78, night:0.14, mistA:0.34, lineA:0.30 }
+];
+const CKEY = ['skyTop','skyMid','skyLow','skyGlow','sun','hillFar','hillNear',
+              'grassA','grassB','trackA','trackB','bermA','bermB','rumble','fog','mistCol'];
+const NKEY = ['sunY','sunR','glow','night','mistA','lineA'];
+for(const ph of PHASES){ ph._c = {}; for(const k of CKEY) ph._c[k] = rgb(ph[k]); }
+const SKY = { c:{}, n:{} };
+const FOGN = 33, FSURF = ['grassA','grassB','trackA','trackB','bermA','bermB','rumble'], FT = {};
+for(const k of FSURF) FT[k] = new Array(FOGN);
+
+function updateSky(){
+  let t;
+  if(mode === 'etappe' && STAGES[cur]){
+    const p = goal ? Math.min(1, dist/goal) : 0;
+    t = ((STAGES[cur].fase + 0.20*p) % 1 + 1) % 1;   // een vijfde cyclus per etappe
+  } else {
+    t = ((dist % CYCLE) + CYCLE) % CYCLE / CYCLE;
+  }
+  let i = 0;
+  while(i < PHASES.length-1 && t >= PHASES[i+1].at) i++;
+  const a = PHASES[i], b = PHASES[(i+1) % PHASES.length];
+  const bAt = (i === PHASES.length-1) ? 1 : b.at;
+  const f = (t - a.at) / (bAt - a.at);
+  for(const k of CKEY){
+    const ca = a._c[k], cb = b._c[k];
+    SKY.c[k] = [ca[0]+(cb[0]-ca[0])*f, ca[1]+(cb[1]-ca[1])*f, ca[2]+(cb[2]-ca[2])*f];
+  }
+  for(const k of NKEY) SKY.n[k] = a[k] + (b[k]-a[k])*f;
+  // oudere verwijzingen naar C.* laten meelopen, zodat bomen en items ook verkleuren
+  for(const k of CKEY) if(k in C) C[k] = rgbs(SKY.c[k],1);
+  C.night = SKY.n.night;
+  // mistkleurtabellen per ondergrond, zodat de segmentlus geen strings hoeft te bouwen
+  const fg = SKY.c.fog;
+  for(const k of FSURF){
+    const base = SKY.c[k], arr = FT[k];
+    for(let j=0;j<FOGN;j++){
+      const q = j/(FOGN-1);
+      arr[j] = 'rgb('+((base[0]+(fg[0]-base[0])*q)|0)+','+((base[1]+(fg[1]-base[1])*q)|0)+','+((base[2]+(fg[2]-base[2])*q)|0)+')';
+    }
+  }
+}
+function fogc(k, f){
+  let i = (f*(FOGN-1))|0;
+  if(i<0) i=0; else if(i>FOGN-1) i=FOGN-1;
+  return FT[k][i];
+}
+function rgbs(c, a){ return 'rgba('+(c[0]|0)+','+(c[1]|0)+','+(c[2]|0)+','+sa(a)+')'; }
+// Veilige alfa. Eén NaN in een gradient laat de hele frame klappen, dus alle
+// berekende doorzichtigheid gaat hier langs.
+function sa(v){ const n = +v; return (n >= 0 && n <= 1) ? n.toFixed(3) : (n > 1 ? '1' : '0'); }
+
+// sterrenveld, één keer bepaald
+const STARS = [];
+for(let i=0;i<110;i++) STARS.push({ x:Math.random(), y:Math.random()*0.62, r:0.4+Math.random()*1.2, tw:Math.random()*6.28 });
+
+/* ---------------- wereldconstantes ---------------- */
+const LANE_W = 2.2;            // breedte van een rijstrook in wereld-units
+const HALF_W = LANE_W * 1.5;   // halve baanbreedte (3 stroken)
+const BERM   = 1.7;            // breedte van de kombocht aan de zijkant
+const CAM_BACK = 10.5;         // camera staat zoveel units achter de rijder
+const CAM_UP   = 3.15;         // en zoveel boven het baandek
+const SEG = 3;                 // lengte van een baansegment
+const NSEG = 78;               // aantal getekende segmenten
+const DRAW_Z = SEG * NSEG;
+const GRAV = 36;
+const JUMP_V = 12.4;
+
+let W=0, H=0, DPR=1, FOCAL=600, CX=0, HORIZON=0;
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  FOCAL = Math.min(H*0.86, W*1.15);
+  CX = W/2;
+  buildRider();
+}
+addEventListener('resize', resize);
+
+
+/* ---------------- baanprofiel ---------------- */
+// Hoogte van het dek. Drie golven op elkaar: rollers, lange deining, kleine
+// ribbels. Dit is waar je op pompt.
+// TRK.rk maakt de rollers korter zonder ze steiler te maken: de amplitude
+// schaalt mee omlaag, dus je pompkracht blijft gelijk en alleen je tijdvenster
+// wordt smaller. Dat is precies de vaardigheid die een etappe moeilijker maakt.
+const TRK = { rk:1, bend:1 };
+function surf(z){
+  const k = TRK.rk, a = 1/k;
+  return a*(1.22*Math.sin(z*0.108*k)
+          + 0.62*Math.sin(z*0.041*k + 1.3)
+          + 0.26*Math.sin(z*0.215*k + 0.6));
+}
+function slope(z){
+  const k = TRK.rk;
+  return 1.22*0.108*Math.cos(z*0.108*k)
+       + 0.62*0.041*Math.cos(z*0.041*k + 1.3)
+       + 0.26*0.215*Math.cos(z*0.215*k + 0.6);
+}
+// Zijwaartse ligging van de baan: lange, luie bochten.
+function bend(z){
+  return TRK.bend*(7.5*Math.sin(z*0.0125) + 3.2*Math.sin(z*0.0047 + 2.1));
+}
+
+/* ---------------- projectie ---------------- */
+let camX=0, camY=0;
+function proj(xw, yw, zr){
+  const zz = zr + CAM_BACK;
+  const s = FOCAL / (zz < 0.6 ? 0.6 : zz);
+  return { x: CX + (xw - camX)*s, y: HORIZON + (camY - yw)*s, s };
+}
+function quad(a,b,c,d,fill){
+  ctx.beginPath();
+  ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.lineTo(c.x,c.y); ctx.lineTo(d.x,d.y);
+  ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+}
+function mix(h1,h2,t){
+  const a=rgb(h1), b=rgb(h2);
+  return 'rgb('+Math.round(a[0]+(b[0]-a[0])*t)+','+Math.round(a[1]+(b[1]-a[1])*t)+','+Math.round(a[2]+(b[2]-a[2])*t)+')';
+}
+
+/* ---------------- rittenkoers ----------------
+   Zes etappes met een finish, een eigen karakter en eigen knoppen. De tijden
+   tellen op tot een algemeen klassement. De eindeloze modus blijft bestaan als
+   trainingsbaan.                                                            */
+const STAGES = [
+  { naam:'Avondsessie',    len:1400,  fase:0.00, rk:0.85, bend:0.8, dicht:0.55,
+    gaten:0,    banners:0.10, poorten:0,    rivaal:0, power:1.2,
+    zilver:46, goud:40, tekst:'Brede rollers. Leer knijpen in het dal.' },
+  { naam:'Kombochten',     len:1800,  fase:0.10, rk:1.00, bend:1.4, dicht:0.85,
+    gaten:0,    banners:0.26, poorten:0,    rivaal:0, power:1.0,
+    zilver:58, goud:51, tekst:'Scherpe bochten en veel banners: knijpen op commando.' },
+  { naam:'Het gat',        len:2000,  fase:0.20, rk:1.00, bend:1.0, dicht:0.80,
+    gaten:0.30, banners:0.12, poorten:0,    rivaal:0, power:1.0,
+    zilver:63, goud:55, tekst:'Schansen met gaten. Zonder snelheid haal je ze niet.' },
+  { naam:'Duel',           len:2200,  fase:0.32, rk:1.05, bend:1.1, dicht:0.85,
+    gaten:0.16, banners:0.16, poorten:0,    rivaal:3, power:1.0,
+    zilver:69, goud:60, tekst:'Een rivaal die je moet verslaan. Kruip in zijn wiel.' },
+  { naam:'Nachtrit',       len:2500,  fase:0.50, rk:1.35, bend:1.2, dicht:1.00,
+    gaten:0.20, banners:0.20, poorten:0.14, rivaal:2, power:0.5,
+    zilver:76, goud:69, tekst:'Korte rollers in het donker. Nauwelijks powerups.' },
+  { naam:'Koninginnenrit', len:3000, fase:0.72, rk:1.50, bend:1.5, dicht:1.20,
+    gaten:0.24, banners:0.22, poorten:0.20, rivaal:5, power:0.7,
+    zilver:89, goud:82, tekst:'Alles bij elkaar, plus sprintpoorten.' }
+];
+let mode = 'etappe';          // 'etappe' of 'endless'
+let cur = 0;                  // huidige etappe
+let goal = 0;                 // finishafstand, 0 in de eindeloze modus
+let runT = 0;                 // tijd in deze etappe
+let strafT = 0;               // tijdstraf van gemiste sprintpoorten
+let perfect = 0, gatenOK = 0; // statistieken voor de uitslagkaart
+const SAVE = { best:{}, medal:{}, done:0 };
+
+function stageDif(){
+  if(mode === 'etappe'){
+    const S = STAGES[cur];
+    const p = goal ? Math.min(1, dist/goal) : 0;
+    const op = 0.75 + 0.45*p;                       // dichter en zwaarder naar de finish
+    return { d: 0.35 + 0.40*p, dicht: S.dicht*op, gaten: S.gaten*op,
+             banners: S.banners, poorten: S.poorten*op, power: S.power };
+  }
+  const d = Math.min(dist/2600, 1);
+  return { d, dicht:0.6+0.7*d, gaten:0.14, banners:0.16, poorten:0, power:1 };
+}
+function tijd(v){
+  const m = Math.floor(v/60), sec = v - m*60;
+  return (m>0 ? m+':'+(sec<10?'0':'') : '') + sec.toFixed(1) + (m>0 ? '' : 's');
+}
+function medalOf(t, S){ return t <= S.goud ? 3 : (t <= S.zilver ? 2 : 1); }
+function gcTotal(){
+  let tot = 0, n = 0;
+  for(let i=0;i<STAGES.length;i++) if(SAVE.best[i] != null){ tot += SAVE.best[i]; n++; }
+  return { tot, n };
+}
+
+/* ---------------- spelstaat ---------------- */
+let state = 'menu';
+let dist=0, speed=0, score=0, bidons=0, combo=0, comboTimer=0, best=0, bestBid=0;
+let lane=1, riderX=0, air=0, vy=0, crouch=0, crouchHeld=false, lean=0, wheelSpin=0;
+let flow=0, turbo=0, magnet=0, helm=0, pumping=0, shake=0, flash=0, slowmo=0;
+let items=[], props=[], parts=[], spawnZ=0, propZ=0, pumpGlow=0, hudTick=0, gapWarn=999;
+let riderPt = {x:0,y:0,u:1};
+let riv=null, rivTimer=2.5, draft=0, sling=0, rivLevel=0;
+let texts=[];
+let lastT=0, raf=0;
+
+function reset(){
+  // baankarakter en doel van deze etappe instellen
+  if(mode === 'etappe'){
+    const S = STAGES[cur];
+    TRK.rk = S.rk; TRK.bend = S.bend;
+    goal = S.len; rivLevel = Math.max(0, S.rivaal - 1);
+  } else {
+    TRK.rk = 1; TRK.bend = 1; goal = 0; rivLevel = 0;
+  }
+  runT = 0; strafT = 0; perfect = 0; gatenOK = 0; vallen = 0; grace = 0;
+  dist=0; speed=26; score=0; bidons=0; combo=0; comboTimer=0;
+  lane=1; riderX=0; air=0; vy=0; crouch=0; crouchHeld=false; lean=0; wheelSpin=0;
+  flow=0; turbo=0; magnet=0; helm=0; pumping=0; shake=0; flash=0; slowmo=0; hintT=6;
+  items=[]; props=[]; parts=[]; texts=[]; spawnZ=70; propZ=0;
+  riv=null; draft=0; sling=0;
+  rivTimer = (mode === 'etappe') ? (STAGES[cur].rivaal > 0 ? 3 : 1e9) : 2.5;
+  for(let z=0; z<DRAW_Z+80; z+=11) addProp(z);
+  while(spawnZ < DRAW_Z && (!goal || spawnZ < goal - 30)) spawnPattern();
+  if(goal) pushItem({ type:'finish', z: goal, lane:-1 });
+}
+
+/* ---------------- decor langs de baan ---------------- */
+function addProp(z){
+  const side = Math.random()<0.5 ? -1 : 1;
+  const r = Math.random();
+  const type = r<0.42 ? 'pine' : r<0.62 ? 'flag' : r<0.78 ? 'rock' : r<0.92 ? 'crowd' : 'tower';
+  props.push({ z, side, type, off: HALF_W + BERM + 1.2 + Math.random()*13,
+               h: 0.75 + Math.random()*0.7, seed: Math.random()*6.28 });
+}
+
+/* ---------------- patronen ---------------- */
+const OBS = { cone:'cone', tires:'tires', fence:'fence', banner:'banner', puddle:'puddle', gap:'gap' };
+
+// eerstvolgende rollerkop na z0, daar hoort een kicker
+function nextCrest(z0){
+  for(let z=z0; z<z0+80; z+=0.6){ if(slope(z) <= 0 && slope(z-0.6) > 0) return z; }
+  return z0 + 24;
+}
+
+function pushItem(o){ items.push(Object.assign({ hit:false, done:false, spin:Math.random()*6.28, pull:0 }, o)); }
+
+function bidonRun(z, ln, n, step){
+  for(let i=0;i<n;i++) pushItem({ type:'bidon', z: z + i*(step||6.5), lane: ln });
+}
+
+function spawnPattern(){
+  const D = stageDif();
+  const z = spawnZ;
+  const L = () => Math.floor(Math.random()*3);
+
+  // gat met schans
+  if(D.gaten > 0 && Math.random() < D.gaten){
+    const cz = nextCrest(z + 8);
+    const len = 10.5 + 7.5*D.d;
+    pushItem({ type:'chev', z: cz - 20, lane:-1 });
+    pushItem({ type:OBS.gap, z: cz + 2.5, lane:-1, len });
+    spawnZ = cz + 2.5 + len + 24 + Math.random()*10;
+    return;
+  }
+  // sprintpoort
+  if(D.poorten > 0 && Math.random() < D.poorten){
+    pushItem({ type:'poort', z: z + 8, lane:-1, req: Math.round(cruise()*1.13) });
+    bidonRun(z + 22, L(), 3);
+    spawnZ = z + 8 + 30 + Math.random()*10;
+    return;
+  }
+
+  const gap = Math.max(15, (34 - 15*D.d + Math.random()*12) / Math.max(0.4, D.dicht));
+  const r = Math.random();
+  if(r < D.banners){
+    pushItem({ type:OBS.banner, z, lane:-1 });
+    bidonRun(z+11, L(), 3);
+  } else if(r < D.banners + 0.20){
+    const open = L();
+    for(let i=0;i<3;i++) if(i!==open) pushItem({ type:OBS.fence, z: z + (i-1)*1.2, lane:i });
+    bidonRun(z+9, open, 3, 6);
+  } else if(r < D.banners + 0.36){
+    const free = L();
+    for(let i=0;i<3;i++) if(i!==free) pushItem({ type:OBS.cone, z: z + Math.random()*4, lane:i });
+    bidonRun(z+13, free, 2);
+  } else if(r < D.banners + 0.48){
+    pushItem({ type:OBS.tires, z, lane:L() });
+    bidonRun(z+2, L(), 4, 5.5);
+  } else if(r < D.banners + 0.60){
+    const ln = L();
+    pushItem({ type:OBS.puddle, z, lane:ln });
+    pushItem({ type:OBS.puddle, z: z+7, lane:ln });
+    bidonRun(z+1, (ln+1)%3, 3);
+  } else if(r < D.banners + 0.60 + 0.22*D.power){
+    const kinds = ['turbo','magnet','helm'];
+    pushItem({ type:'power', kind: kinds[Math.floor(Math.random()*3)], z, lane:L() });
+    bidonRun(z+12, L(), 3);
+  } else {
+    bidonRun(z, L(), 5 + Math.floor(Math.random()*3), 6);
+    if(D.d > 0.3) pushItem({ type:OBS.cone, z: z+34, lane:L() });
+  }
+  spawnZ = z + gap;
+}
+
+/* ---------------- input ---------------- */
+function moveLane(dir){
+  if(state!=='play') return;
+  const n = Math.max(0, Math.min(2, lane+dir));
+  if(n!==lane){ lane=n; lean += dir*0.55; sfx('swipe'); }
+}
+let jumpBuf = 0, hopProv = false, hintT = 0, grace = 0, vallen = 0;
+function doLaunch(){
+  // op de kop van een roller krijg je gratis pop mee
+  const pop = Math.max(0, slope(dist))*7;
+  vy = JUMP_V + pop + speed*0.045;
+  air = 0.0001; crouch = 0; jumpBuf = 0;
+  sfx('jump'); puff(6, 0.6);
+}
+function jump(){
+  if(state!=='play') return false;
+  if(air <= 0.001){ doLaunch(); return true; }
+  // te vroeg getikt: intentie bewaren en op de landing alsnog uitvoeren
+  jumpBuf = 0.18;
+  return false;
+}
+// Een net begonnen hop terugdraaien. Dat gebeurt binnen enkele honderdsten van
+// een seconde, als blijkt dat je eigenlijk wilde vegen of knijpen.
+function cancelHop(){
+  if(hopProv && vy > 0 && air < 0.8){ air = 0; vy = 0; }
+  hopProv = false;
+}
+
+addEventListener('keydown', e=>{
+  const k=e.code;
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space','KeyA','KeyD','KeyW','KeyS'].indexOf(k)>=0) e.preventDefault();
+  if(state!=='play'){
+    if(k==='Space'||k==='Enter') start();
+    return;
+  }
+  if(k==='ArrowLeft'||k==='KeyA')  moveLane(-1);
+  if(k==='ArrowRight'||k==='KeyD') moveLane(1);
+  if(k==='ArrowUp'||k==='KeyW'||k==='Space') jump();
+  if(k==='ArrowDown'||k==='KeyS') crouchHeld=true;
+});
+addEventListener('keyup', e=>{
+  if(e.code==='ArrowDown'||e.code==='KeyS') crouchHeld=false;
+});
+
+/* Eén regel: je vinger op het scherm betekent knijpen, een flik omhoog is een
+   hop. Geen zones en geen tijdsdrempels, want beide kostten je iets. Zones
+   kosten duimverplaatsing, tijdsdrempels kosten voorspelbaarheid.
+
+   Een veeg wordt alleen herkend als de beweging binnen FLICK ms gebeurt. Zo
+   telt langzaam wegglijden van je duim tijdens het pompen nooit als een veeg:
+   in dat geval schuift het beginpunt gewoon mee.                            */
+const SW = 18, VMIN = 0.16, FLICK = 300, GLOCK = 140;   // px, px per ms, ms, ms
+let tp = null, gLock = 0;
+
+cv.addEventListener('pointerdown', e=>{
+  if(state!=='play'){ start(); return; }
+  tp = { x:e.clientX, y:e.clientY, t:performance.now(), id:e.pointerId };
+  crouchHeld = true;                       // knijpen, direct, waar je ook zit
+  hintT = Math.min(hintT, 2.2);
+});
+
+cv.addEventListener('pointermove', e=>{
+  if(!tp) return;
+  const now = performance.now();
+  const slide = ()=>{ tp.x = e.clientX; tp.y = e.clientY; tp.t = now; };
+  if(now < gLock){ slide(); return; }
+  const dx = e.clientX - tp.x, dy = e.clientY - tp.y;
+  const reach = Math.max(Math.abs(dx), Math.abs(dy));
+  const vel = reach / Math.max(1, now - tp.t);
+  // Een veeg moet ver genoeg én snel genoeg zijn. Wegglijden van je duim
+  // tijdens het pompen haalt die snelheid nooit, een flik ruim.
+  if(reach < SW || vel < VMIN){
+    if(now - tp.t > FLICK || vel < VMIN) slide();
+    return;
+  }
+  if(Math.abs(dy) > Math.abs(dx)){
+    if(dy < 0) jump();                     // flik omhoog: hop
+    else crouchHeld = true;                // flik omlaag: knijpen aanhouden
+  } else {
+    moveLane(dx > 0 ? 1 : -1);
+  }
+  gLock = now + GLOCK;                     // meteen daarna kan de volgende veeg
+  slide();
+});
+
+function endTouch(e){
+  if(tp && e && tp.id !== undefined && e.pointerId !== undefined && e.pointerId !== tp.id) return;
+  crouchHeld = false; tp = null;
+}
+cv.addEventListener('pointerup', endTouch);
+cv.addEventListener('pointercancel', endTouch);
+cv.addEventListener('contextmenu', e=>e.preventDefault());
+
+/* ---------------- geluid ---------------- */
+let ac=null, soundOn=true;
+btnSound.addEventListener('click', ()=>{
+  soundOn = !soundOn;
+  btnSound.textContent = soundOn ? 'Effecten aan' : 'Effecten uit';
+  btnSound.classList.toggle('off', !soundOn);
+});
+btnMusic.addEventListener('click', ()=>{
+  MUS.on = !MUS.on;
+  btnMusic.textContent = MUS.on ? 'Muziek aan' : 'Muziek uit';
+  btnMusic.classList.toggle('off', !MUS.on);
+  if(MUS.on) ensureAudio();
+});
+
+/* ---------------- muziek ----------------
+   Alles wordt in code gesynthetiseerd, er zijn geen geluidsbestanden. De
+   partituur is een lus van vier maten van zestien zestienden. Het tempo volgt
+   je snelheid, de instrumentlagen komen erbij naarmate je harder rijdt, en de
+   akkoorden wisselen mee met de dagcyclus.                                  */
+const MUS = { on:true, step:0, next:0, bpm:112, intens:0, duck:1,
+              bus:null, lp:null, noise:null, ready:false };
+
+// A mineur bij daglicht, donkerder en opener in de nacht
+const PROG_D = [ {root:45, tones:[0,3,7]}, {root:41, tones:[0,4,7]},
+                 {root:48, tones:[0,4,7]}, {root:43, tones:[0,4,7]} ];
+const PROG_N = [ {root:45, tones:[0,3,7]}, {root:40, tones:[0,3,7]},
+                 {root:41, tones:[0,4,11]}, {root:43, tones:[0,4,7]} ];
+const BASS_STEPS = [0,2,3,4,6,8,10,11,12,14];
+function midiHz(n){ return 440 * Math.pow(2, (n-69)/12); }
+
+function ensureAudio(){
+  try{
+    if(!ac){
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const comp = ac.createDynamicsCompressor();
+      comp.threshold.value = -13; comp.ratio.value = 5;
+      comp.attack.value = 0.004; comp.release.value = 0.2;
+      MUS.lp = ac.createBiquadFilter();
+      MUS.lp.type = 'lowpass'; MUS.lp.frequency.value = 2400; MUS.lp.Q.value = 0.7;
+      MUS.bus = ac.createGain(); MUS.bus.gain.value = 0;
+      MUS.bus.connect(MUS.lp); MUS.lp.connect(comp); comp.connect(ac.destination);
+      const n = Math.floor(ac.sampleRate*0.4);
+      const buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+      for(let i=0;i<n;i++) d[i] = Math.random()*2-1;
+      MUS.noise = buf;
+      MUS.ready = true;
+    }
+    if(ac.state === 'suspended') ac.resume();
+  }catch(err){ MUS.ready = false; }
+}
+
+function vKick(t, v){
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type='sine';
+  o.frequency.setValueAtTime(155, t);
+  o.frequency.exponentialRampToValueAtTime(43, t+0.10);
+  g.gain.setValueAtTime(v, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t+0.24);
+  o.connect(g); g.connect(MUS.bus); o.start(t); o.stop(t+0.26);
+}
+function vNoise(t, v, type, freq, dur, q){
+  const s2 = ac.createBufferSource(); s2.buffer = MUS.noise;
+  const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+  if(q) f.Q.value = q;
+  const g = ac.createGain();
+  g.gain.setValueAtTime(v, t);
+  g.gain.exponentialRampToValueAtTime(0.0008, t+dur);
+  s2.connect(f); f.connect(g); g.connect(MUS.bus); s2.start(t); s2.stop(t+dur+0.02);
+}
+function vTone(t, hz, dur, v, type, cut, detune){
+  const g = ac.createGain(), f = ac.createBiquadFilter();
+  f.type='lowpass'; f.frequency.setValueAtTime(cut, t);
+  f.frequency.exponentialRampToValueAtTime(Math.max(180, cut*0.35), t+dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(v, t+0.006);
+  g.gain.exponentialRampToValueAtTime(0.0008, t+dur);
+  f.connect(g); g.connect(MUS.bus);
+  const nOsc = detune ? 2 : 1;
+  for(let i=0;i<nOsc;i++){
+    const o = ac.createOscillator();
+    o.type = type; o.frequency.value = hz;
+    if(i) o.detune.value = detune;
+    o.connect(f); o.start(t); o.stop(t+dur+0.03);
+  }
+}
+function vPad(t, ch, dur, v){
+  for(let i=0;i<ch.tones.length;i++){
+    const g = ac.createGain(), o = ac.createOscillator();
+    o.type = 'triangle'; o.frequency.value = midiHz(ch.root + ch.tones[i] + 12);
+    o.detune.value = (i-1)*7;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(v, t + dur*0.35);
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(MUS.bus); o.start(t); o.stop(t+dur+0.05);
+  }
+}
+function vRiser(t, dur){
+  const s2 = ac.createBufferSource(); s2.buffer = MUS.noise; s2.loop = true;
+  const f = ac.createBiquadFilter(); f.type='bandpass'; f.Q.value = 4;
+  f.frequency.setValueAtTime(400, t);
+  f.frequency.exponentialRampToValueAtTime(6000, t+dur);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.22, t+dur*0.8);
+  g.gain.exponentialRampToValueAtTime(0.0008, t+dur+0.12);
+  s2.connect(f); f.connect(g); g.connect(MUS.bus); s2.start(t); s2.stop(t+dur+0.14);
+}
+
+function schedStep(i, t, spb){
+  const bar = (i>>4) & 3, s = i & 15, I = MUS.intens;
+  const ch = (SKY.n.night > 0.5 ? PROG_N : PROG_D)[bar];
+
+  if(s % 4 === 0) vKick(t, 0.95);                                  // stuwende vierkwart
+  else if(I > 0.7 && s === 14) vKick(t, 0.5);                       // extra trap voor de maatwisseling
+  if(I > 0.22 && (s === 4 || s === 12)) vNoise(t, 0.30*I, 'bandpass', 1850, 0.14, 1.1);
+  if(I > 0.10 && (s % 2 === 0 || I > 0.62))
+    vNoise(t, (s % 4 === 2 ? 0.17 : 0.10)*I, 'highpass', 8000, 0.034);
+  if(I > 0.45 && bar === 3 && s >= 12) vNoise(t, 0.26, 'bandpass', 1400+s*90, 0.10, 0.9);
+
+  if(BASS_STEPS.indexOf(s) >= 0){
+    const oct = (s === 3 || s === 11) ? 12 : 0;
+    vTone(t, midiHz(ch.root - 12 + oct), spb*1.7, 0.26, 'sawtooth', 300 + 1700*I);
+  }
+  if(I > 0.52 && s % 2 === 0){                                     // arpeggio bovenop
+    const k = (s >> 1) % 4;
+    const n = ch.root + ch.tones[k % ch.tones.length] + (k >= 3 ? 12 : 0);
+    vTone(t, midiHz(n + 12), spb*1.3, 0.085*I, 'square', 2000 + 3200*I, 9);
+  }
+  if(s === 0) vPad(t, ch, spb*16, 0.05 + 0.045*(1-I));
+}
+
+function musicTick(){
+  if(!MUS.ready || !MUS.on){ if(MUS.bus) MUS.bus.gain.value = 0; return; }
+  const spd = Math.max(0, Math.min(1, (speed-26)/32));
+  let target = (state === 'play') ? 0.32 + 0.68*Math.max(spd, flow) : 0.10;
+  if(turbo > 0 || sling > 0) target = 1;
+  MUS.intens += (target - MUS.intens) * 0.045;
+  MUS.duck += (1 - MUS.duck) * 0.02;
+  MUS.bpm = 106 + Math.round(spd*56) + (turbo > 0 ? 6 : 0);
+
+  const now = ac.currentTime, spb = 60/MUS.bpm/4;
+  if(MUS.next < now) MUS.next = now + 0.05;
+  let guard = 0;
+  while(MUS.next < now + 0.16 && guard++ < 24){
+    schedStep(MUS.step, MUS.next, spb);
+    MUS.step = (MUS.step + 1) & 63;
+    MUS.next += spb;
+  }
+  const cut = (state === 'over') ? 420 : 800 + 5400*MUS.intens;
+  MUS.lp.frequency.setTargetAtTime(cut, now, 0.09);
+  const vol = (state === 'play' ? 0.5 : 0.3) * MUS.duck;
+  MUS.bus.gain.setTargetAtTime(vol, now, 0.12);
+}
+
+// muzikale reactie op gebeurtenissen in het spel
+function stinger(kind){
+  if(!MUS.ready || !MUS.on) return;
+  const t = ac.currentTime + 0.01;
+  const ch = (SKY.n.night > 0.5 ? PROG_N : PROG_D)[(MUS.step>>4) & 3];
+  if(kind === 'crash'){
+    MUS.duck = 0.18;
+    vTone(t, midiHz(ch.root-24), 0.9, 0.34, 'sawtooth', 700);
+  } else if(kind === 'sling' || kind === 'turbo'){
+    vRiser(t, 0.42);
+    for(const q of ch.tones) vTone(t+0.42, midiHz(ch.root+q+12), 0.5, 0.11, 'square', 5200, 12);
+  } else if(kind === 'pass'){
+    for(const q of ch.tones) vTone(t, midiHz(ch.root+q+24), 0.22, 0.075, 'triangle', 6000);
+  }
+}
+function sfx(kind){
+  if(!soundOn) return;
+  try{
+    ensureAudio();
+    if(!ac) return;
+    const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    o.connect(g); g.connect(ac.destination);
+    let f0=440, f1=440, dur=0.12, vol=0.07, type='sine';
+    if(kind==='coin'){ f0=760; f1=1180; dur=0.10; type='triangle'; vol=0.06; }
+    if(kind==='power'){ f0=420; f1=980; dur=0.30; type='sawtooth'; vol=0.05; }
+    if(kind==='jump'){ f0=280; f1=520; dur=0.13; type='square'; vol=0.035; }
+    if(kind==='swipe'){ f0=200; f1=150; dur=0.07; type='sine'; vol=0.03; }
+    if(kind==='pump'){ f0=90; f1=170; dur=0.22; type='sine'; vol=0.05; }
+    if(kind==='crash'){ f0=180; f1=48; dur=0.5; type='sawtooth'; vol=0.10; }
+    if(kind==='mud'){ f0=150; f1=70; dur=0.25; type='square'; vol=0.05; }
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(30,f1), t+dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    o.start(t); o.stop(t+dur+0.02);
+  }catch(err){ /* geluid is bonus, nooit blokkerend */ }
+}
+
+/* ---------------- deeltjes ---------------- */
+function say(txt, col){
+  texts.push({ txt, col: col||C.cream, t:0, life:1.15 });
+  if(texts.length > 5) texts.shift();
+}
+function puff(n, str){
+  for(let i=0;i<n;i++) parts.push({
+    x: riderX + (Math.random()-0.5)*0.8, y: 0.15+Math.random()*0.4, z: -0.6-Math.random(),
+    vx:(Math.random()-0.5)*2.2, vy: 0.6+Math.random()*2.4, vz: -3-Math.random()*7,
+    life: 0.5+Math.random()*0.4, t:0, r: 0.22+Math.random()*0.3*(str||1), kind:'dust'
+  });
+}
+function sparks(ln, col){
+  const x = (ln-1)*LANE_W;
+  for(let i=0;i<12;i++) parts.push({
+    x, y: 0.7+Math.random()*0.9, z: 0.5,
+    vx:(Math.random()-0.5)*5, vy:(Math.random()-0.2)*5, vz:(Math.random()-0.5)*5,
+    life:0.4+Math.random()*0.3, t:0, r:0.10+Math.random()*0.10, kind:'spark', col: col||C.gold
+  });
+}
+
+/* ---------------- update ----------------
+   cruise() is het tempo zonder te pompen. Dat loopt bewust maar tot 43 op:
+   pompen moet op elke afstand een verschil van tientallen procenten maken,
+   anders verliest de kernmechaniek zijn betekenis. De oplopende moeilijkheid
+   zit in de dichtheid van de obstakels en de lengte van de gaten.          */
+function cruise(){ return 26 + Math.min(dist*0.0048, 17); }
+function update(dt){
+  const tScale = slowmo>0 ? 0.35 : 1;
+  const sdt = dt*tScale;
+  slowmo = Math.max(0, slowmo-dt);
+
+  updateSky();          // palet van de dagcyclus bijwerken
+  for(let i=texts.length-1;i>=0;i--){ texts[i].t += dt; if(texts[i].t >= texts[i].life) texts.splice(i,1); }
+  gapWarn = 999;
+
+  // basissnelheid loopt op met afstand
+  let target = cruise();
+  if(turbo>0) target *= 1.34;
+  speed += (target - speed) * Math.min(1, dt*0.8);
+
+  // ------- pompen: het hart van het spel -------
+  const sl = slope(dist);
+  const onGround = air <= 0.001;
+  crouch += ((crouchHeld && onGround ? 1 : 0) - crouch) * Math.min(1, dt*14);
+  pumping = 0;
+  if(crouchHeld && onGround && sl < -0.02){
+    const eff = Math.min(1, -sl/0.16);
+    speed += 30 * eff * sdt;
+    flow = Math.min(1, flow + 0.42*eff*sdt);
+    pumping = eff;
+    pumpGlow = Math.min(1, pumpGlow + sdt*3);
+    if(Math.random() < eff*sdt*9) puff(1, 0.5);
+    if(Math.random() < sdt*2.2) sfx('pump');
+  } else if(crouchHeld && onGround && sl > 0.05){
+    speed -= 5*sdt;                     // knijpen in de klim kost je juist snelheid
+  }
+  pumpGlow = Math.max(0, pumpGlow - dt*1.6);
+  if(!crouchHeld) flow = Math.max(0, flow - 0.045*sdt);
+  if(flow >= 1){ flow = 0; turbo = Math.max(turbo, 3.4); sfx('power'); stinger('turbo'); flash = 0.5; }
+
+  speed = Math.max(14, Math.min(96, speed));
+  dist += speed*sdt;
+  wheelSpin += speed*sdt*0.7;
+  updateRival(sdt);
+
+  // ------- rijder -------
+  const tx = (lane-1)*LANE_W;
+  riderX += (tx - riderX) * Math.min(1, dt*11);
+  lean += ((tx - riderX)*1.5 - lean) * Math.min(1, dt*7);
+  if(air > 0.001 || vy > 0){
+    vy -= GRAV*sdt; air += vy*sdt;
+    if(air <= 0){
+      air=0; vy=0; puff(9,1); shake=Math.min(shake+0.25,0.6);
+      // landen op de neergaande kant van een roller geeft snelheid, op de
+      // opgaande kant kost het je
+      const ls = slope(dist);
+      if(ls < -0.05){
+        const q = Math.min(1, -ls/0.13);
+        speed += 10*q; flow = Math.min(1, flow + 0.13*q); score += 40*q;
+        say('PERFECTE LANDING', C.lime); sparks(lane, C.lime); sfx('coin'); perfect++;
+      } else if(ls > 0.05){
+        const q = Math.min(1, ls/0.13);
+        speed *= (1 - 0.27*q); shake = Math.min(0.7, shake+0.3*q);
+        say('KLAP', C.coral); sfx('mud');
+      }
+    }
+  }
+
+  // ------- timers -------
+  if(mode === 'etappe'){
+    runT += dt;
+    if(dist >= goal){ finishStage(); return; }
+  }
+  if(grace > 0) grace -= dt;
+  if(jumpBuf > 0){ jumpBuf -= dt; if(air <= 0.001 && jumpBuf > 0) doLaunch(); }
+  if(turbo>0) turbo -= dt;
+  if(magnet>0) magnet -= dt;
+  if(helm>0)  helm  -= dt;
+  if(comboTimer>0){ comboTimer -= dt; if(comboTimer<=0) combo=0; }
+  shake = Math.max(0, shake - dt*2.2);
+  flash = Math.max(0, flash - dt*2.6);
+  score += speed*sdt*0.55 * (turbo>0?1.5:1);
+
+  // ------- spawnen en opruimen -------
+  while(spawnZ < dist + DRAW_Z && (!goal || spawnZ < goal - 30)) spawnPattern();
+  while(propZ < dist + DRAW_Z + 60){ addProp(propZ); propZ += 9 + Math.random()*9; }
+  if(items.length > 240) items = items.filter(o => o.z > dist - 12);
+  if(props.length > 200) props = props.filter(p => p.z > dist - 12);
+
+  // ------- botsingen en pickups -------
+  for(let i=0;i<items.length;i++){
+    const o = items[i];
+    const zr = o.z - dist;
+    if(zr < -8 || o.hit) continue;
+
+    if(o.type==='bidon' || o.type==='power'){
+      const range = (o.type==='bidon' && magnet>0) ? 26 : 2.2;
+      const laneOk = (o.type==='bidon' && magnet>0) ? true : (o.lane===lane);
+      if(o.type==='bidon' && magnet>0 && zr < 22) o.pull = Math.min(1, o.pull + dt*2.6);
+      if(zr < range && zr > -2 && laneOk){
+        const near = Math.abs(zr) < 1.6 || (magnet>0 && zr<3);
+        if(near && (air < 2.4 || magnet>0)){
+          o.hit = true;
+          if(o.type==='bidon'){
+            bidons++; combo++; comboTimer = 2.2;
+            score += 10 * (1 + Math.floor(combo/10));
+            flow = Math.min(1, flow + 0.012);
+            sparks(o.lane, C.bidon); sfx('coin');
+          } else {
+            if(o.kind==='turbo'){ turbo = 6; }
+            if(o.kind==='magnet'){ magnet = 9; }
+            if(o.kind==='helm'){ helm = 12; }
+            score += 60; sparks(o.lane, o.kind==='magnet'?C.violet:o.kind==='helm'?C.lime:C.coral);
+            sfx('power'); flash = 0.35;
+          }
+        }
+      }
+      continue;
+    }
+
+    // het gat: je moet de hele lengte in de lucht zijn
+    if(o.type===OBS.gap){
+      if(!o.hit && zr > 0 && zr < 85 && zr < gapWarn) gapWarn = zr;
+      if(!o.hit && !o.telde && zr < -o.len){ o.telde = true; gatenOK++; }
+      if(!o.warned && zr < 24 && zr > 0){ o.warned = true; say('SPRINGEN', C.gold); sfx('swipe'); }
+      continue;
+    }
+    if(o.type === 'poort'){
+      if(!o.done && zr <= 0.7){
+        o.done = true;
+        if(speed >= o.req){
+          score += 150; flow = Math.min(1, flow + 0.12);
+          say('POORT ' + o.req + ' \u2713', C.lime); sfx('coin'); sparks(lane, C.lime);
+        } else {
+          strafT += 2.5; shake = 0.5; flash = 0.3;
+          say('TE LANGZAAM  +2,5s', C.coral); sfx('mud');
+        }
+      }
+      continue;
+      if(zr < 0.25 && zr > -o.len && air < 0.35 && !o.hit){
+        o.hit = true;
+        if(helm > 0){ helm = 0; shake = 0.8; flash = 0.6; slowmo = 0.35; say('HELM WEG', C.lime); sfx('power'); }
+        else { crash(); return; }
+      }
+      continue;
+    }
+
+    // Obstakels worden precies één keer beoordeeld: op het moment dat ze de
+    // rijder passeren. Zo kan een obstakel dat je al voorbij bent je niet meer
+    // raken als je daarna van strook wisselt.
+    if(!o.done && zr <= 0.7){
+      o.done = true;
+      const objX = (o.lane === -1) ? riderX : (o.lane-1)*LANE_W;
+      const targetX = (lane-1)*LANE_W;
+      // je moet er fysiek boven zitten én hij moet in je doelstrook liggen
+      const overIt = (o.lane === -1) ||
+                     (Math.abs(objX - targetX) < 0.01 && Math.abs(objX - riderX) < LANE_W*0.7);
+      let hit = false;
+      if(overIt && grace <= 0){
+        // drempels liggen net boven de zichtbare hoogte van het obstakel,
+        // zodat een crash altijd overeenkomt met wat je op het scherm ziet
+        if(o.type===OBS.banner)      hit = crouch < 0.5 && air < 2.7;
+        else if(o.type===OBS.fence)  hit = air < 1.85;
+        else if(o.type===OBS.cone)   hit = air < 1.00;
+        else if(o.type===OBS.tires)  hit = air < 1.05;
+        else if(o.type===OBS.puddle){
+          if(air < 0.35){
+            o.hit = true; speed *= 0.62; combo = 0; flow = Math.max(0, flow-0.3);
+            shake = 0.5; sfx('mud'); puff(14,1.4);
+          }
+          continue;
+        }
+      }
+      if(hit){
+        if(helm > 0){
+          helm = 0; shake = 0.7; flash = 0.6; slowmo = 0.35;
+          sparks(lane, C.lime); sfx('power');
+        } else {
+          crash();
+          return;
+        }
+      }
+    }
+  }
+
+  // ------- deeltjes -------
+  for(let i=parts.length-1;i>=0;i--){
+    const p = parts[i];
+    p.t += dt;
+    if(p.t >= p.life){ parts.splice(i,1); continue; }
+    p.x += p.vx*sdt; p.y += p.vy*sdt; p.z += p.vz*sdt - speed*sdt*0.06;
+    p.vy -= (p.kind==='dust' ? 2.5 : 9)*sdt;
+    p.vx *= 0.97;
+  }
+}
+
+/* ---------------- rivaal ----------------
+   Hij pompt zelf, op 85 procent van wat jij kunt. Dus alleen beter pompen
+   houdt hem achter je. Kruip je pal achter hem, dan geeft zijn wiel wind-
+   voordeel en laadt de slingshot.                                          */
+function spawnRival(){
+  // altijd vanuit het niets achter je, buiten beeld, met net genoeg extra
+  // snelheid om je in te lopen. Zo ploft hij nooit midden op de baan.
+  // rijd je hem los, dan is de volgende sterker. Zo blijft er altijd iemand
+  // die je wiel kan houden, ook als je goed leert pompen.
+  rivLevel = Math.min(rivLevel + 1, 6);
+  riv = { d: dist - (26 + Math.random()*16), sp: Math.max(speed, 24)*1.05, lane: 1, x: 0,
+          air:0, vy:0, cr:0, spin:0, cool: 6+Math.random()*7, wasAhead: false };
+}
+function updateRival(dt){
+  if(!riv){ rivTimer -= dt; if(rivTimer <= 0) spawnRival(); return; }
+  const R = riv;
+  // Zijn kruistempo is hetzelfde als het jouwe, maar hij mag jouw snelheid
+  // volgen tot maximaal 25 procent boven dat tempo. Blijft hij achter, dan
+  // knijpt hij er wat bij om terug te komen. Ligt hij ruim voor, dan zakt hij
+  // terug. Rijd je harder dan zijn plafond, dan raak je hem definitief kwijt.
+  let rt = cruise();
+  const gap0 = riv.d - dist, cap = rt*Math.min(1.52, 1.16 + 0.06*rivLevel);
+  if(gap0 < 6){
+    // hij duwt door tot een paar meter vóór je, zodat er echt gewisseld wordt
+    const k = Math.min(1, (6-gap0)/30);
+    rt = Math.max(rt, Math.min(cap, speed*(1 + 0.09*k)));
+  } else if(gap0 > 22){
+    rt = Math.min(rt, speed*0.93);
+  }
+  R.sp += (rt - R.sp) * Math.min(1, dt*0.9);
+  const rsl = slope(R.d);
+  if(R.air <= 0 && rsl < -0.02) R.sp += 30*0.70*Math.min(1, -rsl/0.16)*dt;
+  R.cool -= dt;
+  const lead = R.d - dist;
+  // fouten maakt hij vaker als hij voorligt, dat houdt hem haalbaar
+  if(R.cool <= 0){ R.cool = 7+Math.random()*9; if(Math.random() < (lead > 12 ? 0.8 : 0.4)) R.sp *= 0.80; }
+  if(lead > 80) R.sp -= 14*dt;           // vangnet op zijn voorsprong
+
+  // vooruitkijken
+  let jump=false, duck=false; const blocked=[false,false,false];
+  for(let i=0;i<items.length;i++){
+    const o = items[i], dz = o.z - R.d;
+    if(dz < -1 || dz > 24 || o.hit) continue;
+    if(o.type===OBS.gap){ if(dz < 5.5) jump = true; continue; }
+    if(o.type===OBS.banner){ if(dz < 6) duck = true; continue; }
+    if(o.type===OBS.fence){ if(o.lane>=0) blocked[o.lane] = true; continue; }
+    if(o.lane === R.lane && dz < 7 && (o.type===OBS.cone||o.type===OBS.tires||o.type===OBS.puddle)) jump = true;
+  }
+  if(blocked[R.lane]) for(let k=0;k<3;k++) if(!blocked[k]){ R.lane = k; break; }
+  // Niet door jou heen rijden. Zit hij naast of achter je in dezelfde strook,
+  // dan zwenkt hij eruit om te passeren. Boven de 0,8 m vóór je laat ik hem
+  // staan, want daar hoort jouw stayerplek te zijn.
+  const zrp = R.d - dist;
+  if(R.lane === lane && zrp > -11 && zrp < 0.8){
+    const cands = R.lane === 1 ? (riderX >= 0 ? [0,2] : [2,0]) : [1];
+    for(const k of cands) if(!blocked[k]){ R.lane = k; break; }
+  }
+  if(jump && R.air <= 0){ R.vy = JUMP_V + Math.max(0,rsl)*7 + R.sp*0.045; R.air = 0.0001; }
+  R.cr += ((duck && R.air<=0 ? 1 : 0) - R.cr) * Math.min(1, dt*14);
+  if(R.air > 0 || R.vy > 0){ R.vy -= GRAV*dt; R.air += R.vy*dt; if(R.air <= 0){ R.air=0; R.vy=0; } }
+  R.sp = Math.max(14, Math.min(96, R.sp));
+  R.d += R.sp*dt;
+  R.spin += R.sp*dt*0.7;
+  R.x += (((R.lane-1)*LANE_W) - R.x) * Math.min(1, dt*10);
+
+  // stayeren
+  const zr = R.d - dist;
+  if(zr > 0.9 && zr < 7.5 && Math.abs(R.x - riderX) < 1.35 && air < 0.8){
+    draft = Math.min(1, draft + dt*0.5);
+    speed += 14*dt;
+    if(draft >= 1 && sling <= 0){ sling = 1.7; draft = 0; say('SLINGSHOT', C.ice); sfx('power'); stinger('sling'); flash = 0.3; }
+  } else draft = Math.max(0, draft - dt*0.4);
+  if(sling > 0){ sling -= dt; speed += 24*dt; }
+  speed = Math.max(14, Math.min(96, speed));
+
+  const nowAhead = zr > 0;
+  if(R.wasAhead && !nowAhead){ say('VOORBIJ!', C.lime); score += 200; sfx('coin'); stinger('pass'); }
+  if(!R.wasAhead && nowAhead){ say('INGEHAALD', C.coral); sfx('swipe'); }
+  R.wasAhead = nowAhead;
+
+  if(zr < -90){ riv = null; rivTimer = 5 + Math.random()*4; }   // alleen als hij ver achterblijft
+}
+
+function crash(){
+  // In een etappe kost een val tijd en stap je weer op: dat is een wedstrijd.
+  // In de eindeloze training is een val wel het einde, want daar gaat het juist
+  // om zo lang mogelijk heel blijven.
+  if(mode === 'etappe'){
+    strafT += 4; vallen++;
+    speed = 16; air = 0; vy = 0; combo = 0; flow *= 0.35;
+    grace = 1.1;                       // even onaanraakbaar, anders val je meteen weer
+    shake = 1; flash = 0.7; slowmo = 0.25;
+    say('VAL  +4s', C.coral); sfx('crash'); stinger('crash'); puff(22, 1.8);
+    for(const o of items){
+      const dz = o.z - dist;
+      if(dz > -6 && dz < 26) o.done = true;
+      // in een gat gevallen: je klimt eruit aan de overkant
+      if(o.type === OBS.gap && dist > o.z - 1 && dist < o.z + o.len + 1) dist = o.z + o.len + 1.5;
+    }
+    return;
+  }
+  state = 'over';
+  stinger('crash');
+  sfx('crash'); shake = 1; flash = 0.8;
+  puff(26, 2);
+  const prevBest = best;
+  best = Math.max(best, Math.floor(dist));
+  bestBid = Math.max(bestBid, bidons);
+  HUD.classList.remove('on');
+  showOver(prevBest);
+}
+
+/* ---------------- tekenen ---------------- */
+function drawSky(){
+  const g = ctx.createLinearGradient(0,0,0,Math.max(HORIZON, H*0.55));
+  g.addColorStop(0.00, rgbs(SKY.c.skyTop,1));
+  g.addColorStop(0.44, rgbs(SKY.c.skyMid,1));
+  g.addColorStop(0.82, rgbs(SKY.c.skyLow,1));
+  g.addColorStop(1.00, rgbs(SKY.c.skyGlow,1));
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = rgbs(SKY.c.hillNear,1); ctx.fillRect(0,HORIZON-1,W,H-HORIZON+1);
+
+  const night = SKY.n.night;
+
+  // sterren
+  if(night > 0.04){
+    for(let i=0;i<STARS.length;i++){
+      const st = STARS[i];
+      const tw = 0.55 + 0.45*Math.sin(dist*0.05 + st.tw);
+      ctx.fillStyle = 'rgba(226,235,255,'+sa(night*tw*0.9)+')';
+      ctx.fillRect(st.x*W, st.y*HORIZON, st.r, st.r);
+    }
+  }
+
+  const par = -bend(dist)*3.2;
+  // zon of maan, hoogte hangt van de fase af
+  const sunX = CX + par*0.6, sunY = HORIZON - H*SKY.n.sunY;
+  const gl = ctx.createRadialGradient(sunX,sunY,0,sunX,sunY,H*0.34);
+  gl.addColorStop(0, rgbs(SKY.c.sun, (0.95*SKY.n.glow).toFixed(2)));
+  gl.addColorStop(0.18, rgbs(SKY.c.sun, (0.42*SKY.n.glow).toFixed(2)));
+  gl.addColorStop(1, rgbs(SKY.c.sun, 0));
+  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(sunX,sunY,H*0.34,0,6.283); ctx.fill();
+  ctx.fillStyle = rgbs(SKY.c.sun,1);
+  ctx.beginPath(); ctx.arc(sunX,sunY,H*SKY.n.sunR,0,6.283); ctx.fill();
+  if(night > 0.5){   // maansikkel
+    ctx.fillStyle = rgbs(SKY.c.skyTop, ((night-0.5)*1.6).toFixed(2));
+    ctx.beginPath(); ctx.arc(sunX - H*SKY.n.sunR*0.5, sunY - H*SKY.n.sunR*0.25, H*SKY.n.sunR*0.92, 0, 6.283); ctx.fill();
+  }
+
+  const layers = [{c:SKY.c.hillFar,h:0.085,f:0.9},{c:SKY.c.hillNear,h:0.05,f:1.8}];
+  for(let li=0; li<2; li++){
+    const L = layers[li];
+    ctx.fillStyle = rgbs(L.c,1); ctx.beginPath();
+    ctx.moveTo(-40, HORIZON+H*0.03);
+    for(let x=-40; x<=W+40; x+=26){
+      const t = (x - par*L.f)*0.0042 + li*7;
+      const y = HORIZON - H*L.h*(0.55 + 0.45*Math.sin(t) + 0.3*Math.sin(t*2.3+1));
+      ctx.lineTo(x,y);
+    }
+    ctx.lineTo(W+40, HORIZON+H*0.03); ctx.closePath(); ctx.fill();
+  }
+  // warme of koele band op de horizon
+  const hg = ctx.createLinearGradient(0,HORIZON-H*0.04,0,HORIZON+H*0.05);
+  hg.addColorStop(0, rgbs(SKY.c.mistCol,0));
+  hg.addColorStop(0.5, rgbs(SKY.c.mistCol, SKY.n.mistA.toFixed(2)));
+  hg.addColorStop(1, rgbs(SKY.c.mistCol,0));
+  ctx.fillStyle=hg; ctx.fillRect(0,HORIZON-H*0.04,W,H*0.09);
+}
+function drawTrack(){
+  // bakken van sprites per segment, zodat kammen de dingen erachter afdekken
+  const buckets = new Array(NSEG);
+  for(let i=0;i<items.length;i++){
+    const zr = items[i].z - dist;
+    // een gat blijft nodig zolang je er nog boven hangt, dus dat leeft langer
+    const back = items[i].type===OBS.gap ? -(items[i].len + 6) : -3;
+    if(zr < back || zr > DRAW_Z) continue;
+    const b = Math.min(NSEG-1, Math.max(0, Math.floor(zr/SEG)));
+    (buckets[b] || (buckets[b]=[])).push(items[i]);
+  }
+  const pbuck = new Array(NSEG);
+  for(let i=0;i<props.length;i++){
+    const zr = props[i].z - dist;
+    if(zr < -3 || zr > DRAW_Z) continue;
+    const b = Math.min(NSEG-1, Math.max(0, Math.floor(zr/SEG)));
+    (pbuck[b] || (pbuck[b]=[])).push(props[i]);
+  }
+
+  // NEAR: segmenten vóór de rijder, richting de camera. Zonder deze blijft de
+  // voorgrond leeg en lijkt het of de baan pas in de verte begint.
+  const NEAR = Math.ceil((CAM_BACK-1.5)/SEG);
+  const rz = riv ? riv.d - dist : -999;
+  const rivB = (rz >= 0 && rz < DRAW_Z) ? Math.min(NSEG-1, Math.floor(rz/SEG)) : -1;
+
+  for(let i=NSEG-1; i>=-NEAR; i--){
+    const z1 = i*SEG, z2 = z1+SEG;
+    const a1 = dist+z1, a2 = dist+z2;
+    const y1 = surf(a1), y2 = surf(a2);
+    const b1 = bend(a1), b2 = bend(a2);
+    const f  = Math.pow(Math.max(0,z1)/DRAW_Z, 1.35);   // mistfactor
+    const dark = (Math.floor(a1/7) % 2) === 0;
+
+    // ondergrond
+    const gc = fogc(dark?'grassA':'grassB', f*0.92);
+    quad(proj(b1-34, y1-1.1, z1), proj(b1+34, y1-1.1, z1),
+         proj(b2+34, y2-1.1, z2), proj(b2-34, y2-1.1, z2), gc);
+
+    // kombochten links en rechts
+    const bc = fogc(dark?'bermA':'bermB', f*0.92);
+    quad(proj(b1-HALF_W, y1, z1), proj(b1-HALF_W-BERM, y1+1.25, z1),
+         proj(b2-HALF_W-BERM, y2+1.25, z2), proj(b2-HALF_W, y2, z2), bc);
+    quad(proj(b1+HALF_W, y1, z1), proj(b1+HALF_W+BERM, y1+1.25, z1),
+         proj(b2+HALF_W+BERM, y2+1.25, z2), proj(b2+HALF_W, y2, z2), bc);
+
+    // dek
+    const tc = fogc(dark?'trackA':'trackB', f*0.92);
+    quad(proj(b1-HALF_W, y1, z1), proj(b1+HALF_W, y1, z1),
+         proj(b2+HALF_W, y2, z2), proj(b2-HALF_W, y2, z2), tc);
+
+    // rand en stroken
+    if(z1 < DRAW_Z*0.72){
+      const rc = fogc('rumble', f);
+      quad(proj(b1-HALF_W, y1, z1), proj(b1-HALF_W+0.22, y1, z1),
+           proj(b2-HALF_W+0.22, y2, z2), proj(b2-HALF_W, y2, z2), rc);
+      quad(proj(b1+HALF_W-0.22, y1, z1), proj(b1+HALF_W, y1, z1),
+           proj(b2+HALF_W, y2, z2), proj(b2+HALF_W-0.22, y2, z2), rc);
+      if(dark){
+        const lc = 'rgba(255,243,226,'+sa(SKY.n.lineA*(1-f))+')';
+        for(let k=-1;k<=1;k+=2){
+          const lx = k*LANE_W/2;
+          quad(proj(b1+lx-0.07, y1, z1), proj(b1+lx+0.07, y1, z1),
+               proj(b2+lx+0.07, y2, z2), proj(b2+lx-0.07, y2, z2), lc);
+        }
+      }
+    }
+
+    if(i < 0) continue;
+
+    // decor achter de baan
+    const pl = pbuck[i];
+    if(pl) for(let k=0;k<pl.length;k++) safeDraw('decor', drawProp, pl[k]);
+
+    if(rivB === i) safeDraw('rivaal', drawRival);
+
+    // items op de baan
+    const il = buckets[i];
+    if(il){
+      il.sort((a,b)=>b.z-a.z);
+      for(let k=0;k<il.length;k++) safeDraw('item '+il[k].type, drawItem, il[k]);
+    }
+
+  }
+
+  // de rivaal eerst, jij altijd als laatste: jij mag nooit onder hem verdwijnen
+  if(rivB < 0 && riv && rz > -1.6) safeDraw('rivaal', drawRival);
+  safeDraw('rijder', drawRider);
+}
+
+// Vangnet voor tekenwerk. Een rekenfout in één object mag nooit de rest van
+// het frame meesleuren: dat maakte een kleine NaN eerder tot een halve baan.
+let drawWarned = {};
+function safeDraw(tag, fn, arg){
+  try{ fn(arg); }
+  catch(err){
+    if(!drawWarned[tag]){ drawWarned[tag] = 1; console.error('tekenfout in '+tag, err); }
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawProp(p){
+  const zr = p.z - dist;
+  const ya = surf(p.z), xa = bend(p.z) + p.side*p.off;
+  const base = proj(xa, ya, zr);
+  if(base.s <= 0 || base.x < -260 || base.x > W+260) return;
+  const u = base.s;                      // units naar pixels op deze afstand
+  const fade = 1 - Math.pow(Math.max(0,zr)/DRAW_Z, 1.4);   // negatieve zr gaf NaN
+  ctx.globalAlpha = +sa(Math.max(0.05, fade));
+
+  if(p.type==='pine'){
+    const h = (4.2+p.h*3.4)*u, w = (1.5+p.h)*u;
+    ctx.fillStyle = mix('#1E4A44', C.fog, 0.45*(1-fade)+0.1);
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y-h);
+    ctx.lineTo(base.x+w*0.5, base.y);
+    ctx.lineTo(base.x-w*0.5, base.y);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = mix('#2E6B60', C.gold, 0.18);
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y-h);
+    ctx.lineTo(base.x+w*0.22, base.y-h*0.25);
+    ctx.lineTo(base.x-w*0.05, base.y-h*0.25);
+    ctx.closePath(); ctx.fill();
+  } else if(p.type==='flag'){
+    const h = 4*u;
+    ctx.strokeStyle='rgba(255,243,226,.55)'; ctx.lineWidth=Math.max(1,0.09*u);
+    ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(base.x, base.y-h); ctx.stroke();
+    const wave = Math.sin(dist*0.12 + p.seed)*0.35*u;
+    ctx.fillStyle = C.coral;
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y-h);
+    ctx.lineTo(base.x - p.side*1.5*u, base.y-h+0.35*u + wave);
+    ctx.lineTo(base.x, base.y-h+1.1*u);
+    ctx.closePath(); ctx.fill();
+  } else if(p.type==='rock'){
+    ctx.fillStyle = mix('#4B3A46', C.fog, 0.35);
+    ctx.beginPath(); ctx.ellipse(base.x, base.y-0.35*u*p.h, 1.1*u*p.h, 0.7*u*p.h, 0, 0, 6.283); ctx.fill();
+  } else if(p.type==='crowd'){
+    for(let i=0;i<3;i++){
+      const ox = (i-1)*0.75*u, hh = (1.5+0.3*Math.sin(p.seed+i))*u;
+      const bob = Math.sin(dist*0.09 + p.seed + i)*0.12*u;
+      ctx.fillStyle = ['#F0674A','#FFC24B','#7FE3FF'][i];
+      ctx.fillRect(base.x+ox-0.22*u, base.y-hh+bob, 0.44*u, hh);
+      ctx.beginPath(); ctx.arc(base.x+ox, base.y-hh+bob-0.2*u, 0.24*u, 0, 6.283); ctx.fill();
+    }
+  } else {
+    // lichtmast, en die brandt zodra het donker wordt
+    const h = 7*u, w = 2.4*u;
+    ctx.fillStyle = fogc('bermB', 0.4);
+    ctx.fillRect(base.x-w/2, base.y-h, w, h);
+    const lampY = base.y-h-0.3*u;
+    if(SKY.n.night > 0.12){
+      const gl = ctx.createRadialGradient(base.x, lampY, 0, base.x, lampY, 3.4*u);
+      gl.addColorStop(0,'rgba(255,232,170,'+sa(0.55*SKY.n.night*fade)+')');
+      gl.addColorStop(1,'rgba(255,232,170,0)');
+      ctx.fillStyle = gl;
+      ctx.beginPath(); ctx.arc(base.x, lampY, 3.4*u, 0, 6.283); ctx.fill();
+    }
+    ctx.fillStyle = SKY.n.night > 0.12 ? '#FFF3C4' : C.gold;
+    ctx.fillRect(base.x-w*0.6, lampY, w*1.2, 0.34*u);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawItem(o){
+  const zr = o.z - dist;
+  if(o.hit && o.type!=='puddle' && o.type!==OBS.gap) return;
+  const ya = surf(o.z);
+  let xw = bend(o.z) + (o.lane===-1 ? 0 : (o.lane-1)*LANE_W);
+  const fade = 1 - Math.pow(Math.max(0,zr)/DRAW_Z, 1.5);
+  if(fade <= 0.02) return;
+  ctx.globalAlpha = Math.min(1, fade*1.15);
+
+  if(o.type==='bidon'){
+    if(o.pull>0){ xw += (bend(dist)+riderX - xw)*o.pull*0.85; }
+    const hgt = 1.05 + Math.sin(o.z*0.5 + o.spin)*0.12;
+    const p = proj(xw, ya+hgt, zr), u=p.s;
+    if(u<=0) return;
+    const bw = 0.42*u, bh = 0.8*u;
+    // turkooise gloed, niet te verwarren met de oranje pionnen
+    ctx.fillStyle = 'rgba(63,217,232,.20)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, bh*1.15, 0, 6.283); ctx.fill();
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(Math.sin(dist*0.06+o.spin)*0.25);
+    ctx.fillStyle = C.bidon;
+    rrect(-bw/2, -bh/2, bw, bh, bw*0.35); ctx.fill();
+    ctx.fillStyle = C.bidonDark;                       // schaduwzijde
+    rrect(bw*0.14, -bh/2, bw*0.36, bh, bw*0.2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.55)';           // glanslijn
+    rrect(-bw*0.34, -bh*0.34, bw*0.16, bh*0.5, bw*0.08); ctx.fill();
+    ctx.fillStyle = C.cream;                           // dop
+    rrect(-bw*0.20, -bh*0.74, bw*0.40, bh*0.24, bw*0.12); ctx.fill();
+    ctx.restore();
+  }
+
+  else if(o.type==='power'){
+    const p = proj(xw, ya+1.25, zr), u=p.s;
+    if(u<=0) return;
+    const R = 0.55*u;
+    const col = o.kind==='turbo'?C.coral : o.kind==='magnet'?C.violet : C.lime;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.sin(dist*0.05+o.spin)*0.3);
+    ctx.fillStyle = 'rgba(255,255,255,.14)';
+    ctx.beginPath(); ctx.arc(0,0,R*1.5,0,6.283); ctx.fill();
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    for(let i=0;i<6;i++){ const a=i/6*6.283-0.52; const fx=Math.cos(a)*R, fy=Math.sin(a)*R;
+      i?ctx.lineTo(fx,fy):ctx.moveTo(fx,fy); }
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = C.ink; ctx.font = '900 '+Math.round(R*1.05)+'px system-ui, sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(o.kind==='turbo'?'\u26A1':(o.kind==='magnet'?'\u2609':'\u2691'), 0, 0.04*u);
+    ctx.restore();
+  }
+
+  else if(o.type===OBS.cone){
+    const p = proj(xw, ya, zr), u=p.s; if(u<=0) return;
+    const h = 0.95*u, w = 0.62*u;
+    ctx.fillStyle='rgba(30,15,20,.3)';
+    ctx.beginPath(); ctx.ellipse(p.x,p.y,w*0.75,w*0.22,0,0,6.283); ctx.fill();
+    ctx.fillStyle='#F58231';
+    ctx.beginPath(); ctx.moveTo(p.x,p.y-h); ctx.lineTo(p.x+w/2,p.y); ctx.lineTo(p.x-w/2,p.y); ctx.closePath(); ctx.fill();
+    ctx.fillStyle=C.cream;
+    ctx.beginPath(); ctx.moveTo(p.x-w*0.26,p.y-h*0.5); ctx.lineTo(p.x+w*0.26,p.y-h*0.5);
+    ctx.lineTo(p.x+w*0.32,p.y-h*0.3); ctx.lineTo(p.x-w*0.32,p.y-h*0.3); ctx.closePath(); ctx.fill();
+  }
+
+  else if(o.type===OBS.tires){
+    const p = proj(xw, ya, zr), u=p.s; if(u<=0) return;
+    const w = 0.95*u;
+    for(let i=0;i<3;i++){
+      const yy = p.y - i*0.36*u;
+      ctx.fillStyle = i%2 ? '#211A24' : '#2C2330';
+      ctx.beginPath(); ctx.ellipse(p.x, yy, w*0.55, w*0.24, 0, 0, 6.283); ctx.fill();
+      ctx.fillStyle = 'rgba(255,243,226,.10)';
+      ctx.beginPath(); ctx.ellipse(p.x, yy-0.05*u, w*0.3, w*0.12, 0, 0, 6.283); ctx.fill();
+    }
+  }
+
+  else if(o.type===OBS.fence){
+    const p = proj(xw, ya, zr), u=p.s; if(u<=0) return;
+    const w = LANE_W*0.86*u, h = 1.75*u;
+    ctx.fillStyle='rgba(30,15,20,.28)';
+    ctx.beginPath(); ctx.ellipse(p.x,p.y,w*0.55,w*0.12,0,0,6.283); ctx.fill();
+    ctx.fillStyle = '#EDEDE6';
+    ctx.fillRect(p.x-w/2, p.y-h, 0.16*u, h);
+    ctx.fillRect(p.x+w/2-0.16*u, p.y-h, 0.16*u, h);
+    for(let i=0;i<2;i++){
+      const yy = p.y-h+ (0.28+i*0.55)*u;
+      const grad = ctx.createLinearGradient(p.x-w/2, 0, p.x+w/2, 0);
+      for(let s=0;s<6;s++) grad.addColorStop(s/5, s%2 ? C.coral : C.cream);
+      ctx.fillStyle = grad;
+      ctx.fillRect(p.x-w/2, yy, w, 0.34*u);
+    }
+  }
+
+  else if(o.type===OBS.banner){
+    const p  = proj(bend(o.z)-HALF_W-BERM, ya+1.0, zr);
+    const p2 = proj(bend(o.z)+HALF_W+BERM, ya+1.0, zr);
+    const u = p.s; if(u<=0) return;
+    const top = p.y - 2.55*u, bot = p.y - 1.45*u;
+    ctx.fillStyle = '#EDEDE6';
+    ctx.fillRect(p.x-0.2*u, p.y-2.9*u, 0.2*u, 2.9*u);
+    ctx.fillRect(p2.x, p2.y-2.9*u, 0.2*u, 2.9*u);
+    const g = ctx.createLinearGradient(0, top, 0, bot);
+    g.addColorStop(0, C.plum); g.addColorStop(1, '#3B1B3A');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(p.x, top); ctx.lineTo(p2.x, top);
+    ctx.lineTo(p2.x, bot + Math.sin(dist*0.1)*0.06*u);
+    ctx.lineTo(p.x, bot - Math.sin(dist*0.1)*0.06*u);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = C.gold;
+    ctx.font = '900 '+Math.round(0.62*u)+'px "Arial Narrow", system-ui, sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('KNIJPEN', (p.x+p2.x)/2, (top+bot)/2);
+  }
+
+  else if(o.type===OBS.puddle){
+    const p = proj(xw, ya+0.02, zr), u=p.s; if(u<=0) return;
+    ctx.fillStyle = o.hit ? 'rgba(60,40,30,.5)' : 'rgba(46,32,28,.85)';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, LANE_W*0.44*u, 0.5*u, 0, 0, 6.283); ctx.fill();
+    ctx.fillStyle='rgba(255,200,150,.18)';
+    ctx.beginPath(); ctx.ellipse(p.x-0.2*u, p.y-0.08*u, LANE_W*0.2*u, 0.16*u, 0, 0, 6.283); ctx.fill();
+  }
+
+  else if(o.type==='chev'){
+    for(let i=0;i<5;i++){
+      const za = o.z + i*3.4, z1 = za - dist;
+      if(z1 < -CAM_BACK+2.5) continue;
+      const y = surf(za), b = bend(za);
+      const a1=proj(b-1.9, y, z1), a2=proj(b, y, z1+2.0), a3=proj(b+1.9, y, z1);
+      ctx.beginPath(); ctx.moveTo(a1.x,a1.y); ctx.lineTo(a2.x,a2.y); ctx.lineTo(a3.x,a3.y); ctx.closePath();
+      ctx.fillStyle = (i%2) ? 'rgba(20,12,26,.80)' : 'rgba(255,194,75,.94)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(20,12,26,.85)'; ctx.lineWidth = Math.max(1, 0.045*a1.s); ctx.stroke();
+    }
+  }
+
+  else if(o.type === 'poort'){
+    const y = ya, b = bend(o.z);
+    const pl = proj(b-HALF_W-0.5, y, zr), pr = proj(b+HALF_W+0.5, y, zr);
+    const u = pl.s; if(u<=0) return;
+    const haal = speed >= o.req;                       // live groen of rood
+    const col = haal ? C.lime : C.coral;
+    ctx.fillStyle = '#EDEDE6';
+    ctx.fillRect(pl.x-0.16*u, pl.y-3.1*u, 0.3*u, 3.1*u);
+    ctx.fillRect(pr.x-0.14*u, pr.y-3.1*u, 0.3*u, 3.1*u);
+    ctx.fillStyle = col;
+    ctx.fillRect(pl.x, pl.y-3.25*u, pr.x-pl.x, 0.62*u);
+    ctx.fillStyle = C.ink;
+    ctx.font = '900 '+Math.round(0.52*u)+'px "Arial Narrow", system-ui, sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('SPRINT ' + o.req, (pl.x+pr.x)/2, pl.y-2.94*u);
+    // streep op het dek
+    quad(proj(b-HALF_W, y, zr), proj(b+HALF_W, y, zr),
+         proj(bend(o.z+1.2)+HALF_W, surf(o.z+1.2), zr+1.2),
+         proj(bend(o.z+1.2)-HALF_W, surf(o.z+1.2), zr+1.2), col);
+  }
+
+  else if(o.type === 'finish'){
+    const y = ya, b = bend(o.z);
+    const pl = proj(b-HALF_W-0.8, y, zr), pr = proj(b+HALF_W+0.8, y, zr);
+    const u = pl.s; if(u<=0) return;
+    // schaakbordstreep op de baan
+    for(let i=0;i<8;i++){
+      const za = o.z - 4 + i*1.1, zb = za + 1.1;
+      for(let k=0;k<3;k++){
+        const x0 = (k-1.5)*LANE_W*0.72, x1 = x0 + LANE_W*0.72;
+        quad(proj(bend(za)+x0, surf(za), za-dist), proj(bend(za)+x1, surf(za), za-dist),
+             proj(bend(zb)+x1, surf(zb), zb-dist), proj(bend(zb)+x0, surf(zb), zb-dist),
+             ((i+k)%2) ? '#F5F1E8' : '#221A2E');
+      }
+    }
+    ctx.fillStyle = '#EDEDE6';
+    ctx.fillRect(pl.x-0.18*u, pl.y-3.6*u, 0.34*u, 3.6*u);
+    ctx.fillRect(pr.x-0.16*u, pr.y-3.6*u, 0.34*u, 3.6*u);
+    const g2 = ctx.createLinearGradient(pl.x, 0, pr.x, 0);
+    g2.addColorStop(0, C.gold); g2.addColorStop(0.5, C.coral); g2.addColorStop(1, C.gold);
+    ctx.fillStyle = g2;
+    ctx.fillRect(pl.x, pl.y-3.85*u, pr.x-pl.x, 0.8*u);
+    ctx.fillStyle = C.ink;
+    ctx.font = '900 '+Math.round(0.66*u)+'px "Arial Narrow", system-ui, sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('FINISH', (pl.x+pr.x)/2, pl.y-3.44*u);
+  }
+
+  else if(o.type===OBS.gap){
+    const DEEP = 2.0;
+    const steps = Math.max(3, Math.ceil(o.len/2.2)), sl = o.len/steps;
+    // greppel van ver naar dichtbij: bodem plus twee zijwanden geven diepte
+    for(let i=steps-1;i>=0;i--){
+      const za = o.z + i*sl, zb = za + sl;
+      const z1 = za - dist, z2 = zb - dist;
+      if(z2 < -CAM_BACK+2.2) continue;
+      const y1 = surf(za), y2 = surf(zb), b1 = bend(za), b2 = bend(zb);
+      const ff = Math.pow(Math.max(0,z1)/DRAW_Z, 1.35);
+      quad(proj(b1-HALF_W, y1-DEEP, z1), proj(b1+HALF_W, y1-DEEP, z1),
+           proj(b2+HALF_W, y2-DEEP, z2), proj(b2-HALF_W, y2-DEEP, z2), mix('#0A0610', C.fog, ff*0.45));
+      const wc = mix('#33203A', C.fog, ff*0.5);
+      quad(proj(b1-HALF_W, y1, z1), proj(b1-HALF_W, y1-DEEP, z1),
+           proj(b2-HALF_W, y2-DEEP, z2), proj(b2-HALF_W, y2, z2), wc);
+      quad(proj(b1+HALF_W, y1, z1), proj(b1+HALF_W, y1-DEEP, z1),
+           proj(b2+HALF_W, y2-DEEP, z2), proj(b2+HALF_W, y2, z2), wc);
+    }
+    // de wand recht onder de afzetrand: dit is de cue dat er niets is
+    const y0 = surf(o.z), b0 = bend(o.z), z0 = o.z - dist;
+    if(z0 > -CAM_BACK+2.2){
+      quad(proj(b0-HALF_W, y0, z0), proj(b0+HALF_W, y0, z0),
+           proj(b0+HALF_W, y0-DEEP, z0), proj(b0-HALF_W, y0-DEEP, z0), 'rgba(10,6,16,.96)');
+      quad(proj(b0-HALF_W, surf(o.z-1.1), z0-1.1), proj(b0+HALF_W, surf(o.z-1.1), z0-1.1),
+           proj(b0+HALF_W, y0, z0), proj(b0-HALF_W, y0, z0), '#FFC24B');
+    }
+    // landingsrand aan de overkant
+    const ze = o.z + o.len, y3 = surf(ze), b3 = bend(ze), z3 = ze - dist;
+    if(z3 > -CAM_BACK+2.2){
+      quad(proj(b3-HALF_W, y3, z3), proj(b3+HALF_W, y3, z3),
+           proj(b3+HALF_W, surf(ze+1.6), z3+1.6), proj(b3-HALF_W, surf(ze+1.6), z3+1.6), '#B9FF4B');
+    }
+    gapPole(o.z, -1, '#FFC24B'); gapPole(o.z, 1, '#FFC24B');
+    gapPole(ze,  -1, '#B9FF4B'); gapPole(ze,  1, '#B9FF4B');
+  }
+
+  ctx.globalAlpha = 1;
+}
+
+// Hoog baken naast de baan. Deze steken boven de rollerkop uit, zodat je een
+// gat al ziet aankomen voordat de kop zelf de greppel verbergt.
+function gapPole(za, side, col){
+  const z = za - dist;
+  if(z < -CAM_BACK+2) return;
+  const base = proj(bend(za) + side*(HALF_W+0.55), surf(za), z);
+  const u = base.s;
+  if(u <= 0 || base.x < -300 || base.x > W+300) return;
+  const h = 3.0*u, w = 0.34*u;
+  ctx.fillStyle = '#120B1A';
+  ctx.fillRect(base.x-w/2, base.y-h, w, h);
+  ctx.fillStyle = col;
+  for(let i=0;i<5;i++) ctx.fillRect(base.x-w/2, base.y-h + i*(h/5), w, h/11);
+  ctx.fillStyle = col;                       // vlaggetje bovenaan
+  ctx.beginPath();
+  ctx.moveTo(base.x, base.y-h);
+  ctx.lineTo(base.x - side*1.15*w*2.1, base.y-h+0.32*u);
+  ctx.lineTo(base.x, base.y-h+0.62*u);
+  ctx.closePath(); ctx.fill();
+}
+
+function rrect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y);
+  ctx.closePath();
+}
+
+// Rijder in achteraanzicht, opgebouwd voor prerendering naar een spritesheet.
+// Alle maten in wereld-units, U pixels per unit, contactpunt wiel op (0,0), boven is negatief.
+const RPAL = {
+  line:'#1A1226', tyre:'#17121F', rim:'#3A3446', hub:'#B9FF4B',
+  frame:'#F0674A', frameDark:'#B23C2C', seat:'#241A2C',
+  jerseyTop:'#FFC24B', jerseyBot:'#F0674A', jerseyDark:'#C4472F',
+  skin:'#E7A97C', glove:'#2A2140', shoe:'#241A2C', sole:'#B9FF4B',
+  helmet:'#EDEDE6', helmetDark:'#BFBAB0', visor:'#160F2B', bar:'#DED8CF'
+};
+
+function drawRiderSprite(ctx, U, phase, mode, alt){
+  const J1 = alt?'#8FD8FF':RPAL.jerseyTop, J2 = alt?'#2F6FD0':RPAL.jerseyBot,
+        JD = alt?'#1E4E9C':RPAL.jerseyDark, HELM = alt?'#2A2140':RPAL.helmet,
+        HELMD = alt?'#181228':RPAL.helmetDark, NUM = alt?'2':'7',
+        FR = alt?'#7FE3FF':RPAL.frame, FRD = alt?'#3E7FA8':RPAL.frameDark;
+  const crouch = mode === 'crouch' ? 1 : 0;
+  const air    = mode === 'air' ? 1 : 0;
+  const ph = phase / 8 * Math.PI * 2;
+
+  const lw = 0.045*U;
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const stroke = (w)=>{ ctx.strokeStyle = RPAL.line; ctx.lineWidth = (w||1)*lw; ctx.stroke(); };
+
+  // ---- hoogtes, ingedrukt bij knijpen ----
+  const sq   = 1 - crouch*0.34;
+  const hipY   = -1.02*U*sq - air*0.06*U;
+  const shldY  = hipY - 0.72*U*sq;
+  const headY  = shldY - 0.30*U + crouch*0.10*U;
+  const barY   = -1.58*U*sq - air*0.04*U;
+  const bbY    = -0.42*U;
+  const hubY   = -0.46*U;
+
+  // ================= achterwiel =================
+  const wr = 0.47*U, wrx = 0.27*U;
+  ctx.save();
+  ctx.translate(0, hubY);
+  // buitenband met blokprofiel
+  ctx.beginPath(); ctx.ellipse(0,0,wrx,wr,0,0,6.283);
+  ctx.fillStyle = RPAL.tyre; ctx.fill(); stroke(1);
+  ctx.fillStyle = '#0E0A14';
+  for(let i=0;i<9;i++){
+    const a = i/9*Math.PI*2 + ph*0.25;
+    const bx = Math.cos(a)*wrx, by = Math.sin(a)*wr;
+    ctx.beginPath(); ctx.ellipse(bx*0.96, by*0.96, 0.035*U, 0.055*U, a, 0, 6.283); ctx.fill();
+  }
+  // velg
+  ctx.beginPath(); ctx.ellipse(0,0,wrx*0.68,wr*0.68,0,0,6.283);
+  ctx.strokeStyle = RPAL.rim; ctx.lineWidth = 0.05*U; ctx.stroke();
+  // spaken, vier stuks dus elk kwart is identiek
+  ctx.strokeStyle = 'rgba(237,237,230,.55)'; ctx.lineWidth = 0.022*U;
+  for(let i=0;i<4;i++){
+    const a = ph*0.25 + i*Math.PI/2;
+    ctx.beginPath(); ctx.moveTo(0,0);
+    ctx.lineTo(Math.cos(a)*wrx*0.66, Math.sin(a)*wr*0.66); ctx.stroke();
+  }
+  // naaf
+  ctx.beginPath(); ctx.ellipse(0,0,0.055*U,0.075*U,0,0,6.283);
+  ctx.fillStyle = RPAL.hub; ctx.fill(); stroke(0.7);
+  ctx.restore();
+
+  // ================= frame =================
+  ctx.beginPath();
+  ctx.moveTo(0, hubY+0.02*U); ctx.lineTo(0, hipY+0.06*U);
+  ctx.strokeStyle = FRD; ctx.lineWidth = 0.13*U; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-0.015*U, hubY); ctx.lineTo(-0.015*U, hipY+0.06*U);
+  ctx.strokeStyle = FR; ctx.lineWidth = 0.085*U; ctx.stroke();
+  // liggende buizen naar de trapas
+  ctx.beginPath(); ctx.moveTo(0, hubY+0.06*U); ctx.lineTo(0, bbY);
+  ctx.strokeStyle = FRD; ctx.lineWidth = 0.07*U; ctx.stroke();
+  // zadel
+  ctx.beginPath();
+  ctx.ellipse(0, hipY+0.03*U, 0.21*U, 0.075*U, 0, 0, 6.283);
+  ctx.fillStyle = RPAL.seat; ctx.fill(); stroke(0.7);
+
+  // ================= benen =================
+  // voeten draaien rond de trapas, of ingetrokken in de lucht
+  for(let k=-1; k<=1; k+=2){
+    const a = ph + (k<0 ? 0 : Math.PI);
+    let footX, footY;
+    if(air){ footX = k*0.30*U; footY = bbY - 0.16*U; }
+    else   { footX = k*0.20*U + Math.cos(a)*0.045*U; footY = bbY + Math.sin(a)*0.15*U; }
+    const kneeX = k*(0.34 + crouch*0.05)*U, kneeY = (hipY + footY)/2 - 0.10*U;
+    ctx.beginPath();
+    ctx.moveTo(k*0.13*U, hipY+0.04*U);
+    ctx.quadraticCurveTo(kneeX, kneeY, footX, footY);
+    ctx.strokeStyle = RPAL.line; ctx.lineWidth = 0.21*U; ctx.stroke();
+    ctx.strokeStyle = '#57457A'; ctx.lineWidth = 0.15*U; ctx.stroke();
+    // schoen
+    ctx.save(); ctx.translate(footX, footY);
+    ctx.beginPath(); ctx.ellipse(0,0,0.11*U,0.065*U,0,0,6.283);
+    ctx.fillStyle = RPAL.shoe; ctx.fill(); stroke(0.6);
+    ctx.beginPath(); ctx.ellipse(0,0.045*U,0.10*U,0.025*U,0,0,6.283);
+    ctx.fillStyle = RPAL.sole; ctx.fill();
+    ctx.restore();
+  }
+
+  // ================= torso =================
+  const hipW = 0.25*U, shW = 0.40*U;
+  ctx.beginPath();
+  ctx.moveTo(-hipW, hipY);
+  ctx.quadraticCurveTo(-shW*1.06, hipY-(hipY-shldY)*0.55, -shW, shldY);
+  ctx.quadraticCurveTo(0, shldY-0.10*U, shW, shldY);
+  ctx.quadraticCurveTo(shW*1.06, hipY-(hipY-shldY)*0.55, hipW, hipY);
+  ctx.quadraticCurveTo(0, hipY+0.09*U, -hipW, hipY);
+  ctx.closePath();
+  const jg = ctx.createLinearGradient(0, shldY, 0, hipY);
+  jg.addColorStop(0, J1); jg.addColorStop(1, J2);
+  ctx.fillStyle = jg; ctx.fill();
+  // rugstreep en schaduw langs de flanken
+  ctx.save(); ctx.clip();
+  // schaduw langs de rechterflank, licht langs de linker
+  ctx.fillStyle = JD;
+  ctx.fillRect(shW*0.42, shldY-0.2*U, shW, (hipY-shldY)+0.4*U);
+  ctx.fillStyle = 'rgba(255,255,255,.18)';
+  ctx.fillRect(-shW*1.1, shldY-0.2*U, shW*0.5, (hipY-shldY)+0.4*U);
+  // mouwen
+  ctx.fillStyle = '#2A2140';
+  ctx.fillRect(-shW*1.1, shldY-0.02*U, shW*2.2, 0.10*U);
+  // rugnummer
+  const nx = 0, ny = shldY + (hipY-shldY)*0.52;
+  ctx.fillStyle = 'rgba(255,243,226,.92)';
+  ctx.beginPath(); ctx.ellipse(nx, ny, 0.17*U, 0.20*U, 0, 0, 6.283); ctx.fill();
+  ctx.fillStyle = RPAL.line;
+  ctx.font = '900 '+(0.30*U|0)+'px sans-serif';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(NUM, nx, ny+0.01*U);
+  ctx.restore();
+  stroke(1);
+
+  // ================= stuur en armen =================
+  const grip = 0.56*U;
+  ctx.beginPath();
+  ctx.moveTo(-grip, barY+0.03*U);
+  ctx.quadraticCurveTo(0, barY-0.05*U, grip, barY+0.03*U);
+  ctx.strokeStyle = RPAL.line; ctx.lineWidth = 0.115*U; ctx.stroke();
+  ctx.strokeStyle = RPAL.bar; ctx.lineWidth = 0.075*U; ctx.stroke();
+  for(let k=-1;k<=1;k+=2){
+    ctx.beginPath();
+    ctx.moveTo(k*grip*0.72, barY+0.035*U); ctx.lineTo(k*grip, barY+0.03*U);
+    ctx.strokeStyle = RPAL.glove; ctx.lineWidth = 0.10*U; ctx.stroke();
+  }
+  // armen: schouder naar greep met elleboog naar buiten
+  for(let k=-1;k<=1;k+=2){
+    const elbX = k*(shW + 0.30*U + crouch*0.06*U), elbY = (shldY+barY)/2 + 0.06*U;
+    ctx.beginPath();
+    ctx.moveTo(k*shW*0.85, shldY+0.06*U);
+    ctx.quadraticCurveTo(elbX, elbY, k*grip*0.93, barY+0.01*U);
+    ctx.strokeStyle = RPAL.line; ctx.lineWidth = 0.17*U; ctx.stroke();
+    ctx.strokeStyle = RPAL.skin; ctx.lineWidth = 0.115*U; ctx.stroke();
+    // handschoen op de greep
+    ctx.beginPath(); ctx.ellipse(k*grip*0.93, barY+0.01*U, 0.075*U, 0.065*U, 0, 0, 6.283);
+    ctx.fillStyle = RPAL.glove; ctx.fill(); stroke(0.5);
+  }
+
+  // ================= hoofd =================
+  const hr = 0.26*U;
+  // nek
+  ctx.beginPath(); ctx.moveTo(0, shldY+0.02*U); ctx.lineTo(0, headY+hr*0.5);
+  ctx.strokeStyle = RPAL.skin; ctx.lineWidth = 0.16*U; ctx.stroke();
+  // helm
+  ctx.beginPath(); ctx.arc(0, headY, hr, Math.PI*0.98, Math.PI*2.02);
+  ctx.quadraticCurveTo(0, headY+hr*0.42, -hr, headY+0.01*U);
+  ctx.closePath();
+  ctx.fillStyle = HELM; ctx.fill(); stroke(1);
+  // ventilatiesleuven
+  ctx.fillStyle = HELMD;
+  for(let i=-1;i<=1;i++){
+    ctx.save(); ctx.translate(i*hr*0.5, headY-hr*0.30);
+    ctx.beginPath(); ctx.ellipse(0,0,hr*0.13,hr*0.34,i*0.22,0,6.283); ctx.fill();
+    ctx.restore();
+  }
+  // achterrand en klep onderaan
+  ctx.beginPath();
+  ctx.moveTo(-hr*0.98, headY+0.01*U); ctx.quadraticCurveTo(0, headY+hr*0.5, hr*0.98, headY+0.01*U);
+  ctx.strokeStyle = RPAL.visor; ctx.lineWidth = 0.05*U; ctx.stroke();
+}
+
+/* ---------------- spritesheet ----------------
+   De rijder wordt één keer per schermformaat naar een verborgen canvas
+   gerenderd: 8 trapfases rijdend, 8 knijpend en 1 in de lucht. In het spel
+   wordt daarna alleen nog het juiste vakje geblit.                        */
+const RID = { U:0, cw:0, ch:0, cols:6, cvs:null, b:null, anchor:0 };
+function buildRider(){
+  const U = Math.max(70, Math.min(200, Math.ceil((FOCAL/CAM_BACK)*DPR*1.2)));
+  if(RID.cvs && RID.U === U) return;   // niets veranderd, sheet hergebruiken
+  const cw = Math.ceil(2.0*U), ch = Math.ceil(2.9*U), cols = 6;
+  const cells = [];
+  for(let i=0;i<8;i++) cells.push([i,'ride']);
+  for(let i=0;i<8;i++) cells.push([i,'crouch']);
+  cells.push([0,'air']);
+  const rows = Math.ceil(cells.length/cols);
+  const sheet = (alt)=>{
+    const c = document.createElement('canvas');
+    c.width = cw*cols; c.height = ch*rows;
+    const x = c.getContext('2d');
+    for(let i=0;i<cells.length;i++){
+      x.save();
+      x.translate((i%cols)*cw + cw/2, Math.floor(i/cols)*ch + ch - 0.28*U);
+      drawRiderSprite(x, U, cells[i][0], cells[i][1], alt);
+      x.restore();
+    }
+    return c;
+  };
+  RID.U=U; RID.cw=cw; RID.ch=ch; RID.cols=cols; RID.anchor=0.28*U;
+  RID.cvs = sheet(false); RID.b = sheet(true);
+}
+function riderCell(){
+  const mode = air > 0.06 ? 'air' : (crouch > 0.5 ? 'crouch' : 'ride');
+  if(mode==='air') return 16;
+  const ph = ((Math.floor(wheelSpin*0.42) % 8) + 8) % 8;
+  return mode==='crouch' ? 8+ph : ph;
+}
+
+function drawRider(){
+  const ya = surf(dist);
+  const xw = bend(dist) + riderX;
+  const ground = proj(xw, ya, 0);
+  const p = proj(xw, ya + air, 0);
+  const u = p.s;
+
+  // schaduw krimpt met hoogte
+  const sh = Math.max(0.15, 1 - air*0.22);
+  ctx.fillStyle = 'rgba(40,18,14,'+sa(0.36*sh)+')';
+  ctx.beginPath(); ctx.ellipse(ground.x, ground.y, 0.72*u*sh, 0.2*u*sh, 0, 0, 6.283); ctx.fill();
+
+  riderPt.x = p.x; riderPt.y = p.y; riderPt.u = u;
+
+  const idx = riderCell();
+  const sx = (idx % RID.cols)*RID.cw, sy = Math.floor(idx/RID.cols)*RID.ch;
+  const k = u / RID.U;
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(-lean*0.11 + slope(dist)*0.30);
+
+  // ijsblauwe gloed tijdens stayeren
+  if(draft > 0.03 || sling > 0){
+    const dg = ctx.createRadialGradient(0, -1.1*u, 0, 0, -1.1*u, 2.1*u);
+    const da = sling>0 ? 0.34 : 0.26*draft;
+    dg.addColorStop(0,'rgba(127,227,255,'+sa(da)+')');
+    dg.addColorStop(1,'rgba(127,227,255,0)');
+    ctx.fillStyle = dg;
+    ctx.beginPath(); ctx.arc(0, -1.1*u, 2.1*u, 0, 6.283); ctx.fill();
+  }
+
+  // groene gloed zolang je pompt
+  if(pumping > 0.04){
+    const gl = ctx.createRadialGradient(0, -1.1*u, 0, 0, -1.1*u, 1.9*u);
+    gl.addColorStop(0,'rgba(185,255,75,'+sa(0.30*pumping)+')');
+    gl.addColorStop(1,'rgba(185,255,75,0)');
+    ctx.fillStyle = gl;
+    ctx.beginPath(); ctx.arc(0, -1.1*u, 1.9*u, 0, 6.283); ctx.fill();
+  }
+
+  if(RID.cvs){
+    ctx.drawImage(RID.cvs, sx, sy, RID.cw, RID.ch,
+                  -RID.cw*k/2, -(RID.ch - RID.anchor)*k, RID.cw*k, RID.ch*k);
+  }
+
+  // schildbel bij helm-powerup
+  if(helm>0){
+    ctx.strokeStyle = 'rgba(185,255,75,'+sa(0.35+0.25*Math.sin(dist*0.4))+')';
+    ctx.lineWidth = Math.max(1.5, 0.07*u);
+    ctx.beginPath(); ctx.ellipse(0, -1.15*u, 0.95*u, 1.35*u, 0, 0, 6.283); ctx.stroke();
+  }
+  ctx.restore();
+
+  // magneetveld
+  if(magnet>0){
+    ctx.strokeStyle='rgba(176,132,255,.38)'; ctx.lineWidth=2;
+    for(let i=0;i<3;i++){
+      const r = (0.9+i*0.55)*u + Math.sin(dist*0.3+i)*0.1*u;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y-0.9*u, r, r*0.42, 0, 0, 6.283); ctx.stroke();
+    }
+  }
+}
+
+function drawTexts(){
+  if(!texts.length) return;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  const fs = Math.max(13, Math.round(0.44*riderPt.u));
+  ctx.font = '900 '+fs+'px "Arial Narrow", system-ui, sans-serif';
+  for(let i=0;i<texts.length;i++){
+    const q = texts[i], a = 1 - q.t/q.life;
+    if(a <= 0) continue;
+    const y = riderPt.y - 3.0*riderPt.u - q.t*80 - i*fs*0.15;
+    ctx.globalAlpha = Math.min(1, a*1.7);
+    ctx.lineWidth = Math.max(3, fs*0.22); ctx.strokeStyle = 'rgba(22,15,43,.8)';
+    ctx.strokeText(q.txt, riderPt.x, y);
+    ctx.fillStyle = q.col; ctx.fillText(q.txt, riderPt.x, y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawRival(){
+  if(!riv) return;
+  const zr = riv.d - dist;
+  if(zr < -1.6 || zr > DRAW_Z) return;
+  const ya = surf(riv.d), xw = bend(riv.d) + riv.x;
+  const gp = proj(xw, ya, zr), p = proj(xw, ya + riv.air, zr), u = p.s;
+  if(u <= 0 || p.x < -300 || p.x > W+300) return;
+  const fade = 1 - Math.pow(Math.max(0,zr)/DRAW_Z, 1.5);
+  if(fade <= 0.02) return;
+  // valt hij toch over je heen, dan wordt hij doorschijnend
+  const overlap = Math.abs(zr) < 4 && Math.abs(riv.x - riderX) < 1.25;
+  ctx.globalAlpha = Math.min(1, fade*1.2) * (overlap ? 0.42 : 1);
+  const sh = Math.max(0.15, 1 - riv.air*0.22);
+  ctx.fillStyle = 'rgba(40,18,14,'+sa(0.32*sh)+')';
+  ctx.beginPath(); ctx.ellipse(gp.x, gp.y, 0.72*u*sh, 0.2*u*sh, 0, 0, 6.283); ctx.fill();
+  const mode = riv.air > 0.06 ? 2 : (riv.cr > 0.5 ? 1 : 0);
+  const ph = ((Math.floor(riv.spin*0.42) % 8) + 8) % 8;
+  const idx = mode===2 ? 16 : (mode===1 ? 8+ph : ph);
+  const k = u / RID.U;
+  if(RID.b){
+    ctx.drawImage(RID.b, (idx%RID.cols)*RID.cw, Math.floor(idx/RID.cols)*RID.ch, RID.cw, RID.ch,
+                  p.x - RID.cw*k/2, p.y - (RID.ch-RID.anchor)*k, RID.cw*k, RID.ch*k);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawParts(){
+  for(let i=0;i<parts.length;i++){
+    const q = parts[i];
+    const zr = q.z;
+    if(zr < -CAM_BACK+1) continue;
+    const p = proj(bend(dist)+q.x, surf(dist)+q.y, zr);
+    if(p.s<=0) continue;
+    const a = 1 - q.t/q.life;
+    if(q.kind==='dust'){
+      ctx.fillStyle = 'rgba(226,176,131,'+sa(a*0.5)+')';
+      ctx.beginPath(); ctx.arc(p.x, p.y, q.r*p.s*(1.6-a*0.6), 0, 6.283); ctx.fill();
+    } else {
+      ctx.fillStyle = q.col;
+      ctx.globalAlpha = a;
+      const s = q.r*p.s;
+      ctx.fillRect(p.x-s/2, p.y-s/2, s, s);
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function drawSpeedFX(){
+  const v = Math.max(0, (speed-48)/48) + (turbo>0?0.35:0);
+  if(v <= 0.02) return;
+  ctx.strokeStyle = 'rgba(255,243,226,'+sa(Math.min(0.4, v*0.35))+')';
+  ctx.lineWidth = 2;
+  for(let i=0;i<14;i++){
+    const a = (i/14)*6.283 + dist*0.02;
+    const r0 = H*(0.34 + 0.1*((i*37)%10)/10);
+    const r1 = r0 + H*0.16*v;
+    ctx.beginPath();
+    ctx.moveTo(CX+Math.cos(a)*r0, HORIZON+H*0.1+Math.sin(a)*r0*0.7);
+    ctx.lineTo(CX+Math.cos(a)*r1, HORIZON+H*0.1+Math.sin(a)*r1*0.7);
+    ctx.stroke();
+  }
+  if(pumpGlow>0.02){
+    const g = ctx.createLinearGradient(0,H,0,H*0.55);
+    g.addColorStop(0,'rgba(185,255,75,'+sa(pumpGlow*0.30)+')');
+    g.addColorStop(1,'rgba(185,255,75,0)');
+    ctx.fillStyle=g; ctx.fillRect(0,H*0.55,W,H*0.45);
+  }
+}
+
+function render(){
+  // camera volgt de baan en de rijder
+  camX = bend(dist) + riderX*0.28;
+  camY = surf(dist) + air*0.55 + CAM_UP - crouch*0.35;
+  if(state!=='play') updateSky();   // tijdens spelen doet update() dit al
+  HORIZON = Math.max(H*0.28, H*0.72 - (CAM_UP*FOCAL/CAM_BACK)) + slope(dist)*FOCAL*0.22;
+
+  ctx.save();
+  if(shake>0){
+    const s = shake*shake*14;
+    ctx.translate((Math.random()-0.5)*s, (Math.random()-0.5)*s);
+  }
+  drawSky();
+  drawTrack();
+  drawParts();
+  drawSpeedFX();
+  drawTexts();
+  ctx.restore();
+
+  // korte uitleg van de besturing aan het begin van een run
+  if(hintT > 0 && state === 'play'){
+    const a = Math.min(1, hintT/2.2) * 0.62;
+    ctx.textAlign = 'center';
+    ctx.font = '900 '+Math.round(H*0.021)+'px "Arial Narrow", system-ui, sans-serif';
+    const yb = H*0.90;
+    ctx.fillStyle = 'rgba(255,243,226,'+sa(a)+')';
+    ctx.fillText('\u2191  VEEG OMHOOG = HOPPEN', CX, yb);
+    ctx.fillStyle = 'rgba(185,255,75,'+sa(a)+')';
+    ctx.fillText('VINGER OP HET SCHERM = POMPEN', CX, yb + H*0.032);
+  }
+
+  if(flash>0){
+    ctx.fillStyle = 'rgba(255,243,226,'+sa(flash*0.5)+')';
+    ctx.fillRect(0,0,W,H);
+  }
+}
+
+/* ---------------- HUD ---------------- */
+function drawHud(){
+  if(mode === 'etappe'){
+    elDistLabel.textContent = 'Tijd';
+    elDist.innerHTML = tijd(runT + strafT);
+  } else {
+    elDistLabel.textContent = 'Afstand';
+    elDist.innerHTML = Math.floor(dist) + '<small>m</small>';
+  }
+  elBid.textContent = bidons;
+  if(mode === 'etappe' && combo < 3){
+    elCombo.textContent = 'Te gaan ' + Math.max(0, Math.ceil(goal - dist)) + ' m'
+      + (strafT > 0 ? '   \u00B7  straf +' + strafT.toFixed(1) + 's' : '');
+  } else
+  elCombo.textContent = combo >= 3 ? ('Combo x' + (1+Math.floor(combo/10)) + '  \u00B7  ' + combo + ' bidons') : '';
+  elFlow.style.width = (flow*100).toFixed(0) + '%';
+  elFlowWrap.classList.toggle('hot', flow > 0.72);
+  let h = '';
+  if(gapWarn < 85) h += '<span class="buff jump">Sprong '+Math.round(gapWarn)+' m</span>';
+  if(riv){
+    const z = riv.d - dist;
+    h += '<span class="buff '+(z>0?'ahead':'behind')+'">Rivaal '+(z>0?'+':'')+Math.round(z)+' m</span>';
+  }
+  if(sling>0) h += '<span class="buff draft">Slingshot</span>';
+  else if(draft>0.02) h += '<span class="buff draft">Stayeren '+Math.round(draft*100)+'%</span>';
+  if(turbo>0)  h += '<span class="buff turbo">Turbo '+turbo.toFixed(1)+'</span>';
+  if(magnet>0) h += '<span class="buff magnet">Magneet '+magnet.toFixed(1)+'</span>';
+  if(helm>0)   h += '<span class="buff helm">Helm '+helm.toFixed(1)+'</span>';
+  elBuffs.innerHTML = h;
+}
+
+/* ---------------- lus ---------------- */
+function frame(t){
+  raf = requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (t - lastT)/1000 || 0.016);
+  lastT = t;
+  if(state==='play'){
+    update(dt);
+    hudTick += dt;
+    if(hudTick > 0.08){ hudTick = 0; drawHud(); }
+  } else {
+    shake = Math.max(0, shake-dt*2.2);
+    flash = Math.max(0, flash-dt*2.6);
+    for(let i=parts.length-1;i>=0;i--){
+      const q=parts[i]; q.t+=dt;
+      if(q.t>=q.life){ parts.splice(i,1); continue; }
+      q.x+=q.vx*dt; q.y+=q.vy*dt; q.z+=q.vz*dt; q.vy-=6*dt;
+    }
+    for(let i=texts.length-1;i>=0;i--){ texts[i].t += dt; if(texts[i].t >= texts[i].life) texts.splice(i,1);
+    }
+  }
+  if(hintT > 0 && state==='play') hintT -= dt;
+  try{ musicTick(); }catch(err){ MUS.ready = false; }
+  render();
+}
+
+/* ---------------- opslag ---------------- */
+function putSave(){
+  const data = JSON.stringify({ best:SAVE.best, medal:SAVE.medal });
+  try{ if(window.storage){ window.storage.set('rittenkoers', data); return; } }catch(err){}
+  try{ localStorage.setItem('pumptrack-rittenkoers', data); }catch(err){}
+}
+async function loadSave(){
+  let raw = null;
+  try{ if(window.storage){ const r = await window.storage.get('rittenkoers'); if(r && r.value) raw = r.value; } }catch(err){}
+  if(!raw){ try{ raw = localStorage.getItem('pumptrack-rittenkoers'); }catch(err){} }
+  if(!raw) return;
+  try{
+    const o = JSON.parse(raw);
+    SAVE.best = o.best || {}; SAVE.medal = o.medal || {};
+    if(state === 'menu'){ if(mode === 'etappe') showStages(); else showMenu(); }
+  }catch(err){}
+}
+
+/* ---------------- panels ---------------- */
+function medBadge(i){
+  const m = SAVE.medal[i], t = SAVE.best[i];
+  if(!m) return '<span style="opacity:.45">nog niet gereden</span>';
+  const cls = m===3 ? 'g' : (m===2 ? 'z' : 'b');
+  const naam = m===3 ? 'GOUD' : (m===2 ? 'ZILVER' : 'BRONS');
+  return '<span class="'+cls+'">'+naam+'</span><br>'+tijd(t);
+}
+
+function showMenu(){
+  state='menu'; mode='endless';
+  const g = gcTotal();
+  CARD.innerHTML = `
+    <div class="eyebrow">Pumptrack \u00B7 rittenkoers en training</div>
+    <h1>Pumptrack<span>Rush</span></h1>
+    <p class="lede">De baan golft. Knijp in de afdaling en je pompt snelheid uit de rollers.
+      Zes etappes met een finish, of eindeloos doorrijden op de trainingsbaan.</p>
+    ${g.n ? '<div class="gc"><span>Klassement na '+g.n+' van 6</span><span>'+tijd(g.tot)+'</span></div>' : ''}
+    <button id="go">Rittenkoers</button>
+    <div style="height:9px"></div>
+    <button id="tr" style="background:rgba(255,243,226,.14);color:var(--cream);box-shadow:0 5px 0 rgba(0,0,0,.35)">Eindeloos trainen</button>
+    <div class="hint">Veeg omhoog om te hoppen, vinger op het scherm om te pompen</div>`;
+  PANEL.classList.remove('hide');
+  document.getElementById('go').addEventListener('click', showStages);
+  document.getElementById('tr').addEventListener('click', ()=>{ mode='endless'; start(); });
+  reset();
+}
+
+function showStages(){
+  state='menu'; mode='etappe';
+  const g = gcTotal();
+  let rows = '';
+  for(let i=0;i<STAGES.length;i++){
+    const S = STAGES[i];
+    const open = (i===0) || (SAVE.best[i-1] != null);
+    rows += `<button class="stage ${open?'':'lock'}" data-i="${i}" ${open?'':'disabled'}>
+      <span class="num">${i+1}</span>
+      <span><b>${S.naam}</b><i>${S.len} m \u00B7 ${open ? S.tekst : 'nog op slot'}</i></span>
+      <span class="med">${open ? medBadge(i) : '\u25CF'}</span></button>`;
+  }
+  CARD.innerHTML = `
+    <div class="eyebrow">Rittenkoers</div>
+    <h1 style="font-size:34px">Etappes</h1>
+    <div class="gc"><span>${g.n ? 'Klassement na '+g.n+' van 6' : 'Nog geen etappe gereden'}</span><span>${g.n ? tijd(g.tot) : ''}</span></div>
+    ${rows}
+    <div style="height:6px"></div>
+    <button id="back" style="background:rgba(255,243,226,.14);color:var(--cream);box-shadow:0 5px 0 rgba(0,0,0,.35)">Terug</button>`;
+  PANEL.classList.remove('hide');
+  CARD.querySelectorAll('.stage').forEach(b=>{
+    if(b.disabled) return;
+    b.addEventListener('click', ()=>{ cur = +b.dataset.i; mode='etappe'; start(); });
+  });
+  document.getElementById('back').addEventListener('click', showMenu);
+  reset();
+}
+
+function finishStage(){
+  state = 'finish';
+  const S = STAGES[cur];
+  const t = runT + strafT;
+  const m = medalOf(t, S);
+  const nieuw = (SAVE.best[cur] == null) || t < SAVE.best[cur];
+  if(nieuw){ SAVE.best[cur] = +t.toFixed(1); SAVE.medal[cur] = m; putSave(); }
+  else if(m > (SAVE.medal[cur]||0)){ SAVE.medal[cur] = m; putSave(); }
+  sfx('power'); stinger('sling'); flash = 0.6;
+  HUD.classList.remove('on');
+  const g = gcTotal();
+  const naam = m===3 ? 'Goud' : (m===2 ? 'Zilver' : 'Brons');
+  const laatste = cur >= STAGES.length-1;
+  CARD.innerHTML = `
+    <div class="eyebrow">Etappe ${cur+1} \u00B7 ${S.naam}</div>
+    <h1 style="font-size:38px">${naam}<span>${tijd(t)}</span></h1>
+    <div class="keys" style="margin-top:14px">
+      <b>Rijtijd</b><i>${tijd(runT)}${strafT>0 ? ' plus '+strafT.toFixed(1)+'s straf' : ''}</i>
+      <b>Bidons</b><i>${bidons}</i>
+      <b>Landingen</b><i>${perfect} perfect${gatenOK ? ' \u00B7 '+gatenOK+' gaten gehaald' : ''}</i>
+      <b>Valpartijen</b><i>${vallen ? vallen+' keer, samen '+(vallen*4)+'s' : 'geen, schone rit'}</i>
+      <b>Grenzen</b><i>zilver onder ${S.zilver}s, goud onder ${S.goud}s</i>
+      <b>Klassement</b><i>${tijd(g.tot)} na ${g.n} van 6 etappes</i>
+    </div>
+    ${nieuw ? '<div class="hint" style="color:var(--gold);opacity:1">Nieuwe besttijd</div>' : ''}
+    ${laatste ? '' : '<button id="nx">Volgende etappe</button><div style="height:9px"></div>'}
+    <button id="rp" style="background:rgba(255,243,226,.14);color:var(--cream);box-shadow:0 5px 0 rgba(0,0,0,.35)">Opnieuw</button>
+    <div style="height:9px"></div>
+    <button id="ov" style="background:rgba(255,243,226,.14);color:var(--cream);box-shadow:0 5px 0 rgba(0,0,0,.35)">Overzicht</button>`;
+  PANEL.classList.remove('hide');
+  if(!laatste) document.getElementById('nx').addEventListener('click', ()=>{ cur++; start(); });
+  document.getElementById('rp').addEventListener('click', start);
+  document.getElementById('ov').addEventListener('click', showStages);
+}
+
+function showOver(prevBest){
+  const m = Math.floor(dist);
+  if(mode === 'etappe'){
+    const S = STAGES[cur];
+    CARD.innerHTML = `
+      <div class="eyebrow">Etappe ${cur+1} \u00B7 ${S.naam}</div>
+      <h1>Onderuit<span>gegaan</span></h1>
+      <p class="lede">Je viel op ${m} m van de ${S.len} m. Een etappe moet je heel uitrijden,
+        dus dit kost je de tijd. Meer snelheid zit in de dalen, niet in de knop.</p>
+      <button id="rp">Opnieuw</button>
+      <div style="height:9px"></div>
+      <button id="ov" style="background:rgba(255,243,226,.14);color:var(--cream);box-shadow:0 5px 0 rgba(0,0,0,.35)">Overzicht</button>`;
+    PANEL.classList.remove('hide');
+    document.getElementById('rp').addEventListener('click', start);
+    document.getElementById('ov').addEventListener('click', showStages);
+    return;
+  }
+  const isBest = m > (prevBest||0) && m > 0;
+  CARD.innerHTML = `
+    <div class="eyebrow">${isBest ? 'Nieuw baanrecord' : 'Training voorbij'}</div>
+    <h1>Onderuit<span>gegaan</span></h1>
+    <div class="scores">
+      <div><div class="label">Afstand</div><div class="val">${m}<small>m</small></div></div>
+      <div><div class="label">Bidons</div><div class="val" style="color:#3FD9E8">${bidons}</div></div>
+    </div>
+    <p class="lede">Beste run deze sessie: ${best} m en ${bestBid} bidons.</p>
+    <button id="go">Opnieuw rijden</button>
+    <div style="height:9px"></div>
+    <button id="ov" style="background:rgba(255,243,226,.14);color:var(--cream);box-shadow:0 5px 0 rgba(0,0,0,.35)">Menu</button>
+    <div class="hint">Tik op de baan om direct te starten</div>`;
+  PANEL.classList.remove('hide');
+  document.getElementById('go').addEventListener('click', start);
+  document.getElementById('ov').addEventListener('click', showMenu);
+}
+
+function start(){
+  reset();
+  state='play';
+  PANEL.classList.add('hide');
+  HUD.classList.add('on');
+  drawHud();
+  ensureAudio();
+  MUS.step = 0; MUS.next = 0;
+}
+
+/* ---------------- boot ---------------- */
+/* ---------------- PWA: installeren en versiecontrole ----------------
+   De service worker installeert een nieuwe versie naast de oude en laat hem
+   wachten. Pas als je op Bijwerken tikt neemt hij over en herlaadt de pagina.
+   Zo wordt een lopende etappe nooit onderbroken.                            */
+const APP_VERSION = '1.0.0';
+document.getElementById('ver').textContent = 'v' + APP_VERSION;
+(function pwa(){
+  const balk = document.getElementById('upd');
+  const knop = document.getElementById('updBtn');
+  let wacht = null, herlaadt = false;
+
+  function meld(worker){
+    wacht = worker;
+    balk.classList.remove('hide');
+  }
+  knop.addEventListener('click', ()=>{
+    knop.textContent = 'Even wachten';
+    if(wacht) wacht.postMessage({ type:'SKIP_WAITING' });
+    else location.reload();
+  });
+
+  if(!('serviceWorker' in navigator)) return;
+  if(!location.protocol.startsWith('http')) return;   // vanaf schijf kan het niet
+
+  navigator.serviceWorker.addEventListener('controllerchange', ()=>{
+    if(herlaadt) return;
+    herlaadt = true;
+    location.reload();
+  });
+
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('sw.js').then(reg=>{
+      if(reg.waiting && navigator.serviceWorker.controller) meld(reg.waiting);
+      reg.addEventListener('updatefound', ()=>{
+        const nieuw = reg.installing;
+        if(!nieuw) return;
+        nieuw.addEventListener('statechange', ()=>{
+          // alleen melden als er al een versie draaide, niet bij de eerste keer
+          if(nieuw.state === 'installed' && navigator.serviceWorker.controller) meld(nieuw);
+        });
+      });
+      const kijk = ()=>{ reg.update().catch(()=>{}); };
+      setInterval(kijk, 20*60*1000);                        // elk kwartier plus
+      document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) kijk(); });
+      window.addEventListener('online', kijk);
+      kijk();
+    }).catch(()=>{});
+  });
+})();
+
+resize();
+showMenu();
+loadSave();
+lastT = performance.now();
+raf = requestAnimationFrame(frame);
+</script>
+</body>
+</html>
